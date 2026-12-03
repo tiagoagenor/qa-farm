@@ -11,6 +11,8 @@ export interface Config {
   fakeScenario?: string
   fakeSpeed: number
   fakeIoDelayMs: number
+  /** usuário do painel (QAFARM_USER; padrão "admin") */
+  user: string
   password: string
   secret: string
   robotProject: string
@@ -76,6 +78,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     fakeScenario: env.QAFARM_FAKE_SCENARIO,
     fakeSpeed: num(env.QAFARM_FAKE_SPEED, 1),
     fakeIoDelayMs: num(env.QAFARM_FAKE_IO_DELAY_MS, 0),
+    user: env.QAFARM_USER?.trim() || "admin",
     password: env.QAFARM_PASSWORD ?? "",
     secret: env.QAFARM_SECRET ?? "",
     robotProject,

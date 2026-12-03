@@ -7,16 +7,21 @@ import { error, json } from "@/server/web/http"
 
 export const runtime = "nodejs"
 
-const Body = z.object({ password: z.string().max(500) })
+const Body = z.object({ username: z.string().max(200), password: z.string().max(500) })
 
 export async function POST(req: Request) {
   const { cfg } = ctx()
   const parsed = Body.safeParse(await req.json().catch(() => null))
-  if (!parsed.success) return error("Senha inválida", 400)
+  if (!parsed.success) return error("Informe usuário e senha", 400)
   if (!cfg.secret || !cfg.password) return error("Painel sem senha configurada (QAFARM_PASSWORD/QAFARM_SECRET)", 500)
-  if (!(await passwordMatches(cfg.secret, cfg.password, parsed.data.password))) {
+  // compara os dois sempre (tempo constante): a resposta não diz qual dos dois estava errado
+  const [userOk, passOk] = await Promise.all([
+    passwordMatches(cfg.secret, cfg.user, parsed.data.username.trim()),
+    passwordMatches(cfg.secret, cfg.password, parsed.data.password),
+  ])
+  if (!userOk || !passOk) {
     await new Promise((r) => setTimeout(r, 400)) // freia tentativa e erro
-    return error("Senha incorreta", 401)
+    return error("Usuário ou senha incorretos", 401)
   }
   ;(await cookies()).set(SESSION_COOKIE, await createSessionToken(cfg.secret), {
     httpOnly: true,

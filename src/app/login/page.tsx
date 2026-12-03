@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 function LoginForm() {
   const router = useRouter()
   const params = useSearchParams()
+  const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -22,7 +23,7 @@ function LoginForm() {
     const r = await fetch("/api/auth/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ username, password }),
     })
     setLoading(false)
     if (!r.ok) {
@@ -37,20 +38,24 @@ function LoginForm() {
     <Card className="w-full max-w-sm">
       <CardHeader>
         <CardTitle>QA Farm</CardTitle>
-        <CardDescription>Painel de testes em massa. Entre com a senha do painel.</CardDescription>
+        <CardDescription>Painel de testes em massa. Entre com seu usuário e senha.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="grid gap-4">
           <div className="grid gap-2">
+            <Label htmlFor="username">Usuário</Label>
+            <Input id="username" autoFocus autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} />
+          </div>
+          <div className="grid gap-2">
             <Label htmlFor="password">Senha</Label>
-            <Input id="password" type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input id="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           {error && (
             <p className="text-destructive text-sm" role="alert" data-testid="login-error">
               {error}
             </p>
           )}
-          <Button type="submit" disabled={loading || !password}>
+          <Button type="submit" disabled={loading || !username.trim() || !password}>
             {loading ? "Entrando…" : "Entrar"}
           </Button>
         </form>

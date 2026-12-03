@@ -24,7 +24,7 @@ Navegador ─▶ Next.js (painel + API) ──comandos (JSON)──▶ Runner �
 
 ## Uso no server01
 
-Painel: **http://<IP do server01>:3000** (senha no `/home/server01/www/qa-farm/.env`, variável `QAFARM_PASSWORD`).
+Painel: **http://<IP do server01>:3000** (usuário e senha no `/home/server01/www/qa-farm/.env`, variáveis `QAFARM_USER` — padrão `admin` — e `QAFARM_PASSWORD`).
 
 ```bash
 /home/server01/www/qa-farm/scripts/ops/supervisor.sh status    # web e runner rodando?

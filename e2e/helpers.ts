@@ -3,10 +3,11 @@ import path from "node:path"
 
 import { type APIRequestContext, expect, type Page } from "@playwright/test"
 
+export const USER = "admin"
 export const PASSWORD = "e2e-senha"
 
 export async function login(page: Page) {
-  const r = await page.request.post("/api/auth/login", { data: { password: PASSWORD } })
+  const r = await page.request.post("/api/auth/login", { data: { username: USER, password: PASSWORD } })
   expect(r.ok()).toBeTruthy()
 }
 

@@ -1,25 +1,32 @@
 import { expect, request as pwRequest, test } from "@playwright/test"
 
-import { PASSWORD } from "./helpers"
+import { PASSWORD, USER } from "./helpers"
 
-test("senha errada mostra erro e não entra", async ({ page }) => {
-  // Arrange
-  await page.goto("/filas")
+for (const [caso, user, pass] of [
+  ["senha errada", USER, "senha-errada"],
+  ["usuário errado", "outro", PASSWORD],
+]) {
+  test(`${caso} mostra erro e não entra`, async ({ page }) => {
+    // Arrange
+    await page.goto("/filas")
 
-  // Act
-  await page.getByLabel("Senha").fill("senha-errada")
-  await page.getByRole("button", { name: "Entrar" }).click()
+    // Act
+    await page.getByLabel("Usuário").fill(user)
+    await page.getByLabel("Senha").fill(pass)
+    await page.getByRole("button", { name: "Entrar" }).click()
 
-  // Assert
-  await expect(page.getByTestId("login-error")).toHaveText("Senha incorreta")
-  await expect(page).toHaveURL(/\/login/)
-})
+    // Assert
+    await expect(page.getByTestId("login-error")).toHaveText("Usuário ou senha incorretos")
+    await expect(page).toHaveURL(/\/login/)
+  })
+}
 
-test("senha certa entra e volta para a página pedida", async ({ page }) => {
+test("usuário e senha certos entram e voltam para a página pedida", async ({ page }) => {
   // Arrange
   await page.goto("/celulares")
 
   // Act
+  await page.getByLabel("Usuário").fill(USER)
   await page.getByLabel("Senha").fill(PASSWORD)
   await page.getByRole("button", { name: "Entrar" }).click()
 
