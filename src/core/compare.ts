@@ -41,6 +41,8 @@ export interface CompareSide {
   durationSec: number | null
   attempts: number
   machine: string | null
+  /** celular da última tentativa (farm-01, modelo do físico ou do BrowserStack) */
+  device: string | null
   message: string | null
   group: string | null
 }
@@ -108,7 +110,8 @@ function side(c: ReportCase): CompareSide {
     outcome: outcomeOf(c.cls),
     durationSec: c.durationSec,
     attempts: c.attempts,
-    machine: c.machine,
+    machine: c.serial?.startsWith("browserstack:") ? "BrowserStack" : c.machine,
+    device: c.device,
     message: c.message,
     group: c.group,
   }
@@ -226,7 +229,7 @@ export function compareReports(ra: ReportModel, rb: ReportModel): CompareModel {
 const num = (x: number | null | undefined) => (x === null || x === undefined ? "" : (Math.round(x * 10) / 10).toString().replace(".", ","))
 
 export function compareCsv(c: CompareModel): string {
-  const head = ["mudanca", "caso", "pasta", "status_a", "status_b", "tempo_a_s", "tempo_b_s", "diferenca_s", "tempo", "erro_a", "erro_b"]
+  const head = ["mudanca", "caso", "pasta", "status_a", "status_b", "celular_a", "celular_b", "tempo_a_s", "tempo_b_s", "diferenca_s", "tempo", "erro_a", "erro_b"]
   const lines = c.rows.map((r) =>
     [
       CHANGE_LABEL[r.kind],
@@ -234,6 +237,8 @@ export function compareCsv(c: CompareModel): string {
       r.folder,
       r.a?.status ?? "",
       r.b?.status ?? "",
+      [r.a?.machine, r.a?.device].filter(Boolean).join(" · "),
+      [r.b?.machine, r.b?.device].filter(Boolean).join(" · "),
       num(r.a?.durationSec),
       num(r.b?.durationSec),
       num(r.deltaSec),

@@ -34,6 +34,7 @@ test("comparar duas filas: abre pela fila com a anterior sugerida, mostra novos,
   await expect(page.getByTestId("kpi-continua")).toContainText("1")
   await expect(page.getByTestId("kpi-regressao")).toContainText("0")
   await expect(page.getByTestId("compare-row")).toHaveCount(4)
+  await expect(page.getByTestId("compare-device").first()).toHaveText(/^server01 · farm-\d+/)
   await page.getByTestId("kpi-novo").click()
   await expect(page.getByTestId("compare-row")).toHaveCount(1)
   await expect(page.getByTestId("compare-row")).toHaveAttribute("data-kind", "novo")

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { compareCsv, compareReports, timeTrend } from "@/core/compare"
-import { buildReport } from "@/core/report"
+import { buildReport, deviceOf } from "@/core/report"
 import type { Attempt, Item } from "@/core/types"
 
 import { attempt, item, queue } from "../helpers/builders"
@@ -76,5 +76,40 @@ describe("comparador de filas", () => {
 
     // Assert
     expect(r.map((x) => x.trend)).toEqual(["igual", null, "mais_lento"])
+  })
+
+  it("mostra em qual celular cada lado rodou: máquina e nome do celular (BrowserStack pelo modelo)", () => {
+    // Arrange
+    const run = (name: string, over: Partial<Attempt>): Item =>
+      item(name, [], { status: "passed", attempts: [attempt({ status: "passed", startedAt: at(0), endedAt: at(10), ...over })] })
+    const a = rep([run("A", { serial: "emulator-5556", device: "farm-02" }), run("B", { serial: "browserstack:3", device: "Pixel 8 · Android 14.0" })])
+    const b = rep([run("A", { serial: "server02:emulator-5558", machineId: "server02", device: "server02 · farm-03" }), run("B", { serial: "emulator-5554" })])
+
+    // Act
+    const cmp = compareReports(a, b)
+    const sides = Object.fromEntries(cmp.rows.map((r) => [r.name, [r.a?.machine, r.a?.device, r.b?.machine, r.b?.device]]))
+
+    // Assert
+    expect([sides, compareCsv(cmp).includes("server02 · farm-03")]).toEqual([
+      {
+        A: ["server01", "farm-02", "server02", "farm-03"],
+        B: ["BrowserStack", "Pixel 8 · Android 14.0", "server01", "emulator-5554"],
+      },
+      true,
+    ])
+  })
+})
+
+describe("deviceOf", () => {
+  it("tira o prefixo da máquina do nome ou do serial", () => {
+    // Act
+    const out = [
+      deviceOf({ device: "server02 · farm-01", serial: "server02:emulator-5554", machineId: "server02" }),
+      deviceOf({ serial: "server02:emulator-5554", machineId: "server02" }),
+      deviceOf({ device: "SM_A075M", serial: "ABC" }),
+    ]
+
+    // Assert
+    expect(out).toEqual(["farm-01", "emulator-5554", "SM_A075M"])
   })
 })

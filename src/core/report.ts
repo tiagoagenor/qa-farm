@@ -26,6 +26,8 @@ export interface ReportCase {
   durationSec: number | null
   machine: string | null
   serial: string | null
+  /** nome do celular (farm-01, modelo do físico ou do BrowserStack); null se a tentativa não guardou */
+  device: string | null
   /** nome lógico da conta (nunca login, CPF ou e-mail) */
   account: string | null
   message: string | null
@@ -168,6 +170,12 @@ function hash(s: string): string {
 const VALID_ATTEMPT = new Set(["passed", "failed", "timeout"])
 const secs = (a: Attempt) => (a.endedAt ? Math.max(0, (Date.parse(a.endedAt) - Date.parse(a.startedAt)) / 1000) : null)
 const machineOf = (a: Attempt) => a.machineId ?? "server01"
+/** Nome do celular sem o prefixo da máquina ("server02 · farm-03" → "farm-03"); sem nome, o serial. */
+export function deviceOf(a: Pick<Attempt, "device" | "serial" | "machineId">): string {
+  const m = a.machineId
+  if (a.device) return m && a.device.startsWith(`${m} · `) ? a.device.slice(m.length + 3) : a.device
+  return m && a.serial.startsWith(`${m}:`) ? a.serial.slice(m.length + 1) : a.serial
+}
 const folderOf = (file: string) => (file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : file)
 const accountOf = (a: Attempt | undefined) =>
   (a?.massa ?? []).filter((m) => m.kind === "conta").map((m) => (m.kind === "conta" ? m.account : "")).join(", ") || null
@@ -247,6 +255,7 @@ export function buildReport(
       durationSec: d,
       machine: last ? machineOf(last) : null,
       serial: last?.serial ?? null,
+      device: last ? deviceOf(last) : null,
       account: accountOf(last),
       message,
       step: message ? normalizeError(message).step : null,

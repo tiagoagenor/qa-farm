@@ -385,8 +385,13 @@ function SideCell({ s, queueId }: { s: CompareSide | null; queueId: string }) {
     <span className="inline-flex flex-col gap-0.5">
       <StatusBadge label={caseClassLabel(s.cls)} tone={CLASS_TONE[s.cls]} />
       {s.machine && (
-        <Link href={`/filas/${queueId}`} className="text-muted-foreground text-[11px] underline-offset-2 hover:underline">
+        <Link
+          href={`/filas/${queueId}`}
+          className="text-muted-foreground text-[11px] underline-offset-2 hover:underline"
+          data-testid="compare-device"
+        >
           {s.machine}
+          {s.device && s.device !== s.machine ? ` · ${s.device}` : ""}
           {s.attempts > 1 ? ` · ${s.attempts} tentativas` : ""}
         </Link>
       )}
