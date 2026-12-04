@@ -138,14 +138,16 @@ function keyed(cases: ReportCase[]): Map<string, ReportCase> {
   const seen = new Map<string, number>()
   const out = new Map<string, ReportCase>()
   for (const c of cases) {
-    const n = seen.get(c.testId) ?? 0
-    seen.set(c.testId, n + 1)
-    out.set(n ? `${c.testId}#${n + 1}` : c.testId, c)
+    // fila "cada caso nos dois": o mesmo caso no Android e no iPhone são linhas diferentes
+    const base = c.platform ? `${c.testId}@${c.platform}` : c.testId
+    const n = seen.get(base) ?? 0
+    seen.set(base, n + 1)
+    out.set(n ? `${base}#${n + 1}` : base, c)
   }
   return out
 }
 
-function info(r: ReportModel): CompareQueueInfo {
+export function compareQueueInfo(r: ReportModel): CompareQueueInfo {
   return {
     id: r.queue.id,
     name: r.queue.name,
@@ -209,8 +211,8 @@ export function compareReports(ra: ReportModel, rb: ReportModel): CompareModel {
 
   return {
     schema: COMPARE_SCHEMA,
-    a: info(ra),
-    b: info(rb),
+    a: compareQueueInfo(ra),
+    b: compareQueueInfo(rb),
     warnings,
     counts,
     time: {

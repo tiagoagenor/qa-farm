@@ -10,6 +10,7 @@ import {
   nextItemStatus,
   queueElapsedSec,
   reopenItem,
+  retryTargets,
   setQueueRetries,
   summarize,
 } from "@/core/queue-logic"
@@ -26,7 +27,14 @@ describe("buildQueue", () => {
       [a.id, a],
       [b.id, b],
     ])
-    const input = { name: "f", appId: "app", env: "hml" as const, timeoutSec: 60, retries: 0, testIds: [b.id, a.id] }
+    const input = {
+      name: "f",
+      appId: "app",
+      env: "hml" as const,
+      timeoutSec: 60,
+      retries: 0,
+      testIds: [b.id, a.id],
+    }
 
     // Act
     const { queue: q } = buildQueue("queue_x", input, catalog, NOW)
@@ -42,7 +50,14 @@ describe("buildQueue", () => {
     // Arrange
     const a = entry("CT_A")
     const catalog = new Map([[a.id, a]])
-    const input = { name: "f", appId: "app", env: "hml" as const, timeoutSec: 60, retries: 0, testIds: [a.id, a.id, "x::y"] }
+    const input = {
+      name: "f",
+      appId: "app",
+      env: "hml" as const,
+      timeoutSec: 60,
+      retries: 0,
+      testIds: [a.id, a.id, "x::y"],
+    }
 
     // Act
     const { queue: q, missing } = buildQueue("queue_x", input, catalog, NOW)
@@ -129,18 +144,31 @@ describe("applyResult", () => {
   it("guarda a mensagem de erro, a de teardown e os prints na tentativa", () => {
     // Arrange
     const q = queue([item("A", [], { status: "running", attempts: [attempt({ n: 1 })] })])
-    const res = { status: "failed" as const, message: "boom", teardownMessage: "td", screenshots: ["f.png"], hasOutputXml: true }
+    const res = {
+      status: "failed" as const,
+      message: "boom",
+      teardownMessage: "td",
+      screenshots: ["f.png"],
+      hasOutputXml: true,
+    }
 
     // Act
     const out = applyResult(q, "A", 1, res, NOW)
 
     // Assert
-    expect(out.items[0].attempts[0]).toMatchObject({ status: "failed", message: "boom", teardownMessage: "td", screenshots: ["f.png"] })
+    expect(out.items[0].attempts[0]).toMatchObject({
+      status: "failed",
+      message: "boom",
+      teardownMessage: "td",
+      screenshots: ["f.png"],
+    })
   })
 
   it("item de fila cancelada termina como cancelado", () => {
     // Arrange
-    const q = queue([item("A", [], { status: "running", attempts: [attempt({ n: 1 })] })], { status: "canceled" })
+    const q = queue([item("A", [], { status: "running", attempts: [attempt({ n: 1 })] })], {
+      status: "canceled",
+    })
     const res = { status: "failed" as const, screenshots: [], hasOutputXml: false }
 
     // Act
@@ -173,14 +201,32 @@ describe("summarize", () => {
     const s = summarize(q)
 
     // Assert
-    expect([s.counts.passed, s.counts.failed, s.counts.queued, s.finished, s.progress]).toEqual([1, 1, 1, 2, 2 / 3])
+    expect([s.counts.passed, s.counts.failed, s.counts.queued, s.finished, s.progress]).toEqual([
+      1,
+      1,
+      1,
+      2,
+      2 / 3,
+    ])
   })
 
   it("média, menor e maior duração consideram só tentativas concluídas com passou/falhou", () => {
     // Arrange
-    const a1 = attempt({ startedAt: "2026-09-24T10:00:00.000Z", endedAt: "2026-09-24T10:01:00.000Z", status: "passed" })
-    const a2 = attempt({ startedAt: "2026-09-24T10:00:00.000Z", endedAt: "2026-09-24T10:03:00.000Z", status: "failed" })
-    const a3 = attempt({ startedAt: "2026-09-24T10:00:00.000Z", endedAt: "2026-09-24T10:59:00.000Z", status: "timeout" })
+    const a1 = attempt({
+      startedAt: "2026-09-24T10:00:00.000Z",
+      endedAt: "2026-09-24T10:01:00.000Z",
+      status: "passed",
+    })
+    const a2 = attempt({
+      startedAt: "2026-09-24T10:00:00.000Z",
+      endedAt: "2026-09-24T10:03:00.000Z",
+      status: "failed",
+    })
+    const a3 = attempt({
+      startedAt: "2026-09-24T10:00:00.000Z",
+      endedAt: "2026-09-24T10:59:00.000Z",
+      status: "timeout",
+    })
     const q = queue([item("A", [], { attempts: [a1, a2, a3] })])
 
     // Act
@@ -276,7 +322,10 @@ describe("reopenItem", () => {
   it("caso que falhou volta para a fila e a fila concluída volta a rodar", () => {
     // Arrange
     const q = queue(
-      [item("A", [], { status: "failed", failRetries: 1, attempts: [attempt({ status: "failed" })] }), item("B", [], { status: "passed" })],
+      [
+        item("A", [], { status: "failed", failRetries: 1, attempts: [attempt({ status: "failed" })] }),
+        item("B", [], { status: "passed" }),
+      ],
       { status: "done", finishedAt: NOW.toISOString() },
     )
 
@@ -284,14 +333,14 @@ describe("reopenItem", () => {
     const out = reopenItem(q, "A")!
 
     // Assert
-    expect([out.status, out.finishedAt, out.items[0].status, out.items[0].failRetries, out.items[0].attempts.length, out.items[1].status]).toEqual([
-      "running",
-      undefined,
-      "queued",
-      0,
-      1,
-      "passed",
-    ])
+    expect([
+      out.status,
+      out.finishedAt,
+      out.items[0].status,
+      out.items[0].failRetries,
+      out.items[0].attempts.length,
+      out.items[1].status,
+    ]).toEqual(["running", undefined, "queued", 0, 1, "passed"])
   })
 
   it.each(["timeout", "infra_error", "config_error"] as const)("aceita caso com status %s", (status) => {
@@ -319,23 +368,30 @@ describe("reopenItem", () => {
 
 describe("setQueueRetries", () => {
   const failed = (id: string, failRetries: number, status: "failed" | "timeout" = "failed") =>
-    item(id, [], { status, failRetries, attempts: [attempt({ n: failRetries + 1, status, endedAt: "2026-09-24T10:05:00.000Z" })] })
+    item(id, [], {
+      status,
+      failRetries,
+      attempts: [attempt({ n: failRetries + 1, status, endedAt: "2026-09-24T10:05:00.000Z" })],
+    })
 
   it("aumentar recoloca na fila os casos com falha que ainda têm tentativa sobrando e reabre a fila terminada", () => {
     // Arrange
-    const q = queue([failed("A", 0), failed("B", 1, "timeout"), item("C", [], { status: "passed" })], { status: "done", finishedAt: "2026-09-24T11:00:00.000Z" })
+    const q = queue([failed("A", 0), failed("B", 1, "timeout"), item("C", [], { status: "passed" })], {
+      status: "done",
+      finishedAt: "2026-09-24T11:00:00.000Z",
+    })
 
     // Act
     const r = setQueueRetries(q, 1)
 
     // Assert
-    expect([r.reopened, r.queue.status, r.queue.finishedAt, r.queue.items.map((i) => i.status), r.queue.options.retries]).toEqual([
-      1,
-      "running",
-      undefined,
-      ["queued", "timeout", "passed"],
-      1,
-    ])
+    expect([
+      r.reopened,
+      r.queue.status,
+      r.queue.finishedAt,
+      r.queue.items.map((i) => i.status),
+      r.queue.options.retries,
+    ]).toEqual([1, "running", undefined, ["queued", "timeout", "passed"], 1])
   })
 
   it("diminuir devolve ao resultado anterior quem estava na fila por uma tentativa acima do novo limite", () => {
@@ -368,7 +424,12 @@ describe("setQueueRetries", () => {
     const r = setQueueRetries(q, 3)
 
     // Assert
-    expect([r.reopened, r.queue.status, r.queue.items[0].status, r.queue.options.retries]).toEqual([0, "canceled", "failed", 3])
+    expect([r.reopened, r.queue.status, r.queue.items[0].status, r.queue.options.retries]).toEqual([
+      0,
+      "canceled",
+      "failed",
+      3,
+    ])
   })
 })
 
@@ -386,7 +447,12 @@ describe("repetir em aparelho estável (retryOnStable)", () => {
     const off = applyResult(mk(), "A", 1, { status: "failed", screenshots: [] } as never, at).items[0]
 
     // Assert
-    expect([on.status, on.stableUntil, off.status, off.stableUntil]).toEqual(["queued", "2026-12-04T12:10:00.000Z", "queued", undefined])
+    expect([on.status, on.stableUntil, off.status, off.stableUntil]).toEqual([
+      "queued",
+      "2026-12-04T12:10:00.000Z",
+      "queued",
+      undefined,
+    ])
   })
 
   it("waitsForStable: só na repetição, dentro do prazo e sem celular escolhido", () => {
@@ -405,5 +471,44 @@ describe("repetir em aparelho estável (retryOnStable)", () => {
 
     // Assert
     expect(r).toEqual([true, false, false, false])
+  })
+
+  describe("buildQueue · para onde vai a repetição", () => {
+    it("os dois tipos ficam como padrão (sem retryOn); só um é guardado", () => {
+      // Arrange
+      const t = entry("CT_T")
+      const catalog = new Map([[t.id, t]])
+      const base = {
+        name: "f",
+        appId: "app_1",
+        env: "hml" as const,
+        timeoutSec: 60,
+        retries: 1,
+        retryOnStable: true,
+        testIds: [t.id],
+      }
+
+      // Act
+      const both = buildQueue(
+        "q1",
+        { ...base, testIds: [...catalog.keys()].slice(0, 1), retryOn: ["physical", "cloud"] },
+        catalog,
+        NOW,
+      ).queue.options
+      const phys = buildQueue(
+        "q2",
+        { ...base, testIds: [...catalog.keys()].slice(0, 1), retryOn: ["physical"] },
+        catalog,
+        NOW,
+      ).queue.options
+
+      // Assert
+      expect([
+        both.retryOn,
+        phys.retryOn,
+        retryTargets({ options: both }),
+        retryTargets({ options: phys }),
+      ]).toEqual([undefined, ["physical"], ["physical", "cloud"], ["physical"]])
+    })
   })
 })

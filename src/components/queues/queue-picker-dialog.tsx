@@ -34,6 +34,7 @@ export function QueuePickerDialog({
   excludeLabel,
   onChange,
   testId,
+  fallbackLabel,
 }: {
   title: string
   value: string
@@ -42,6 +43,8 @@ export function QueuePickerDialog({
   excludeLabel: string
   onChange: (v: string) => void
   testId: string
+  /** nome a mostrar quando a fila escolhida não está na lista (ex.: de outro projeto ou fora do filtro) */
+  fallbackLabel?: string
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState("")
@@ -89,6 +92,8 @@ export function QueuePickerDialog({
               {formatDateTime(current.createdAt)} · {current.total} caso(s) · {projectLabel(current)}
             </span>
           </span>
+        ) : fallbackLabel ? (
+          <span className="truncate font-medium">{fallbackLabel}</span>
         ) : (
           <span className="text-muted-foreground">Escolha a fila</span>
         )}

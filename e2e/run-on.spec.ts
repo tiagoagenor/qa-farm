@@ -39,7 +39,8 @@ test("criar fila: repetir em físico/BrowserStack vem ligado e prints podem ser 
   await page.getByTestId("open-create-queue").click()
 
   // Act
-  await expect(page.getByTestId("queue-retry-stable")).toHaveAttribute("aria-checked", "true")
+  await expect(page.getByTestId("queue-retry-physical")).toHaveAttribute("aria-checked", "true")
+  await expect(page.getByTestId("queue-retry-cloud")).toHaveAttribute("aria-checked", "true")
   await page.getByTestId("queue-shots").click()
   await page.getByRole("option", { name: "Todos os passos" }).click()
   await page.getByTestId("create-queue-submit").click()
@@ -58,7 +59,8 @@ test("GI-App-Test com prints de todos os passos: aba Passo a passo mostra cada a
   await page.getByTestId("open-create-queue").click()
   await page.getByTestId("queue-shots").click()
   await page.getByRole("option", { name: "Todos os passos" }).click()
-  await page.getByTestId("queue-retry-stable").click() // sem repetição: 1 tentativa só
+  await page.getByTestId("queue-retry-physical").click() // sem repetição: 1 tentativa só
+  await page.getByTestId("queue-retry-cloud").click()
   await page.getByRole("dialog").getByText("Tentativas extras").locator("..").getByRole("combobox").click()
   await page.getByRole("option", { name: "0", exact: true }).click()
   await page.getByTestId("create-queue-submit").click()

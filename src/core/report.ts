@@ -28,6 +28,15 @@ export interface ReportCase {
   serial: string | null
   /** nome do celular (farm-01, modelo do físico ou do BrowserStack); null se a tentativa não guardou */
   device: string | null
+  /** plataforma do caso na fila "cada caso nos dois" (Android + iPhone); null nas demais */
+  platform: "android" | "ios" | null
+  /** fim da última tentativa terminada (ordem do "ao vivo") */
+  endedAt: string | null
+  /** tipos de aparelho das tentativas que falharam e o da que passou (instável por emulador × app) */
+  failedOn: Array<"emulator" | "physical" | "cloud" | "unknown">
+  passedOn: "emulator" | "physical" | "cloud" | "unknown" | null
+  /** ainda vai repetir depois de uma falha (resultado provisório) */
+  provisional: boolean
   /** nome lógico da conta (nunca login, CPF ou e-mail) */
   account: string | null
   message: string | null
@@ -75,6 +84,10 @@ export interface ReportModel {
     finishedAt: string | null
     retries: number
     timeoutSec: number
+    retryOnStable: boolean
+    platform: "android" | "ios" | "both"
+    /** fila de referência do "ao vivo" */
+    baselineId: string | null
   }
   app: { versionName: string; versionCode: number; file: string } | null
   verdict: { kind: VerdictKind; text: string }
@@ -170,6 +183,8 @@ function hash(s: string): string {
 const VALID_ATTEMPT = new Set(["passed", "failed", "timeout"])
 const secs = (a: Attempt) => (a.endedAt ? Math.max(0, (Date.parse(a.endedAt) - Date.parse(a.startedAt)) / 1000) : null)
 const machineOf = (a: Attempt) => a.machineId ?? "server01"
+const kindOf = (a: Attempt) =>
+  a.deviceKind ?? (a.serial.startsWith("browserstack:") ? "cloud" : /(^|:)emulator-/.test(a.serial) ? "emulator" : "unknown")
 /** Nome do celular sem o prefixo da máquina ("server02 · farm-03" → "farm-03"); sem nome, o serial. */
 export function deviceOf(a: Pick<Attempt, "device" | "serial" | "machineId">): string {
   const m = a.machineId
@@ -256,6 +271,14 @@ export function buildReport(
       machine: last ? machineOf(last) : null,
       serial: last?.serial ?? null,
       device: last ? deviceOf(last) : null,
+      platform: it.platform ?? null,
+      endedAt: lastEnded?.endedAt ?? null,
+      failedOn: it.attempts.filter((a) => a.status === "failed" || a.status === "timeout").map(kindOf),
+      passedOn: (() => {
+        const p = it.attempts.find((a) => a.status === "passed")
+        return p ? kindOf(p) : null
+      })(),
+      provisional: (it.status === "queued" || it.status === "running") && it.attempts.some((a) => a.status === "failed" || a.status === "timeout"),
       account: accountOf(last),
       message,
       step: message ? normalizeError(message).step : null,
@@ -349,6 +372,9 @@ export function buildReport(
       finishedAt: queue.finishedAt ?? null,
       retries: queue.options.retries,
       timeoutSec: queue.options.timeoutSec,
+      retryOnStable: queue.options.retryOnStable === true,
+      platform: queue.platform ?? "android",
+      baselineId: queue.baselineId ?? null,
     },
     app: app ? { versionName: app.versionName, versionCode: app.versionCode, file: app.originalName } : null,
     verdict: verdictOf(done, kpis),

@@ -153,6 +153,8 @@ export const QueueOptionsSchema = z.object({
   /** falhou (failed/timeout) → a nova tentativa vai para celular físico ou BrowserStack (até STABLE_WAIT_MS;
    *  depois, qualquer celular). Ausente = desligado (filas antigas) */
   retryOnStable: z.boolean().optional(),
+  /** com retryOnStable: para quais aparelhos a repetição vai (ausente = físico e BrowserStack) */
+  retryOn: z.array(z.enum(["physical", "cloud"])).min(1).optional(),
   /** prints: errors = só nas falhas (padrão, ausente) · all = depois de cada passo */
   shots: z.enum(["errors", "all"]).optional(),
 })
@@ -174,6 +176,8 @@ export const QueueSchema = z.object({
   iosAppId: z.string().optional(),
   /** fila "both": next = cada caso uma vez, no próximo celular livre; each = cada caso no Android e no iPhone */
   spread: SpreadSchema.optional(),
+  /** fila de referência do "Ao vivo × referência" (mesmo projeto) */
+  baselineId: z.string().optional(),
   status: QueueStatusSchema,
   options: QueueOptionsSchema,
   snapshotHash: z.string().optional(),
@@ -288,9 +292,13 @@ export const CreateQueueInputSchema = z.object({
   allowSameAccount: z.boolean().optional(), // ausente = false (trava por conta)
   waitFactor: z.number().min(1).max(5).optional(), // ausente = 1
   retryOnStable: z.boolean().optional(), // ausente = desligado
+  /** com retryOnStable: só físico, só BrowserStack ou os dois (ausente = os dois) */
+  retryOn: z.array(z.enum(["physical", "cloud"])).min(1).optional(),
   shots: z.enum(["errors", "all"]).optional(), // ausente = só nas falhas
   /** "Rodar em…": todos os casos só rodam neste celular */
   pinSerial: z.string().min(1).max(100).optional(),
+  /** fila de referência para o "Ao vivo × referência" */
+  baselineId: z.string().min(1).max(100).optional(),
   testIds: z.array(z.string()).min(1).max(5000),
 })
 export type CreateQueueInput = z.infer<typeof CreateQueueInputSchema>
@@ -303,6 +311,8 @@ export const CommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rerun_failed"), queueId: z.string() }),
   z.object({ type: z.literal("retry_item"), queueId: z.string(), itemId: z.string() }),
   z.object({ type: z.literal("set_queue_retries"), queueId: z.string(), retries: z.number().int().min(0).max(10) }),
+  /** fila de referência do "ao vivo"; null tira */
+  z.object({ type: z.literal("set_queue_baseline"), queueId: z.string(), baselineId: z.string().max(100).nullable() }),
   z.object({ type: z.literal("set_queue_wait_factor"), queueId: z.string(), waitFactor: z.number().min(1).max(5) }),
   z.object({
     type: z.literal("set_settings"),

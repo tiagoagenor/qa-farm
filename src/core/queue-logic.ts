@@ -74,6 +74,8 @@ export function buildQueue(
     allowSameAccount: input.allowSameAccount ?? false,
     waitFactor: input.waitFactor ?? 1,
     ...(input.retryOnStable ? { retryOnStable: true } : {}),
+    // os dois = ausente (padrão); só um = guardado
+    ...(input.retryOnStable && input.retryOn && new Set(input.retryOn).size === 1 ? { retryOn: [input.retryOn[0]] } : {}),
     ...(input.shots && input.shots !== "errors" ? { shots: input.shots } : {}),
   }
   return {
@@ -88,6 +90,7 @@ export function buildQueue(
       ...(input.platform === "both"
         ? { platform: "both" as const, iosAppId: input.iosAppId, spread: input.spread ?? "next" }
         : {}),
+      ...(input.baselineId ? { baselineId: input.baselineId } : {}),
       status: "running",
       options,
       items,
@@ -123,6 +126,15 @@ export function nextItemStatus(
 /** Quanto a repetição espera por um celular físico/BrowserStack antes de aceitar qualquer celular. */
 export const STABLE_WAIT_MS = 10 * 60_000
 export const stableDeadline = (from: Date) => new Date(from.getTime() + STABLE_WAIT_MS).toISOString()
+
+export type StableKind = "physical" | "cloud"
+/** Para quais aparelhos a repetição de uma falha vai ([] = repetição em qualquer celular). */
+export function retryTargets(q: Pick<Queue, "options">): StableKind[] {
+  if (q.options.retryOnStable !== true) return []
+  return q.options.retryOn?.length ? [...new Set(q.options.retryOn)] : ["physical", "cloud"]
+}
+export const RETRY_TARGET_LABEL = (kinds: StableKind[]) =>
+  kinds.length === 2 ? "físico/BrowserStack" : kinds[0] === "physical" ? "celular físico" : "BrowserStack"
 
 /** A repetição deste caso ainda só aceita celular físico/BrowserStack? */
 export function waitsForStable(q: Queue, it: Item, now: number): boolean {

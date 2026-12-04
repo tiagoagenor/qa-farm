@@ -7,6 +7,7 @@ import { useEffect, useState } from "react"
 import { type Project, PROJECT_ENVS, PROJECT_LABEL } from "@/core/giat"
 import type { AppMeta, CatalogEntry, Env, QueuePlatform, Spread } from "@/core/types"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   Dialog,
@@ -21,7 +22,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { getJson, sendCommand } from "@/lib/client"
-import { formatFactor, RETRY_OPTIONS, WAIT_FACTORS } from "@/lib/format"
+import { formatDateTime, formatFactor, RETRY_OPTIONS, WAIT_FACTORS } from "@/lib/format"
 import { defaultQueueName } from "@/lib/queue-name"
 
 export function CreateQueueDialog({
@@ -60,15 +61,23 @@ export function CreateQueueDialog({
   const [env, setEnv] = useState<Env>("hml")
   const [timeoutMin, setTimeoutMin] = useState("15")
   const [retries, setRetries] = useState("1")
-  // repetição da falha em aparelho estável (físico/BrowserStack): ligada por padrão
-  const [retryOnStable, setRetryOnStable] = useState(true)
+  // repetição da falha em aparelho estável: físico e BrowserStack marcados por padrão (nenhum = qualquer celular)
+  const [retryPhysical, setRetryPhysical] = useState(true)
+  const [retryCloud, setRetryCloud] = useState(true)
+  const retryOnStable = retryPhysical || retryCloud
+  const retryOn = [...(retryPhysical ? ["physical" as const] : []), ...(retryCloud ? ["cloud" as const] : [])]
   const [shots, setShots] = useState<"errors" | "all">("errors")
-  const [stableCount, setStableCount] = useState<number | null>(null)
+  const [stableCount, setStableCount] = useState<{ physical: number; cloud: number } | null>(null)
   const [closeAppAfter, setCloseAppAfter] = useState(true)
   const [allowSameAccount, setAllowSameAccount] = useState(true)
   const [waitFactor, setWaitFactor] = useState("2")
   const [sending, setSending] = useState(false)
   const [advanced, setAdvanced] = useState(false)
+  // "Ao vivo × referência": fila para comparar enquanto esta roda ("" = nenhuma; null = ainda no padrão)
+  const [recent, setRecent] = useState<
+    Array<{ id: string; name: string; createdAt: string; env: string; project?: string; total: number }>
+  >([])
+  const [baselinePick, setBaseline] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -79,16 +88,30 @@ export function CreateQueueDialog({
       .catch(() => setApps([]))
     // aparelhos estáveis em uso (físico ativado ou vaga do BrowserStack ligada) para avisar quando não há nenhum
     getJson<{ devices: Array<{ kind: string; enabled?: boolean; state: string }> }>("/api/devices")
-      .then((r) =>
-        setStableCount(
+      .then((r) => {
+        const on = (kind: string) =>
           r.devices.filter(
             (d) =>
-              (d.kind === "physical" ? d.enabled === true : d.kind === "cloud" && d.enabled !== false) &&
+              d.kind === kind &&
+              (kind === "physical" ? d.enabled === true : d.enabled !== false) &&
               d.state !== "offline",
-          ).length,
-        ),
-      )
+          ).length
+        setStableCount({ physical: on("physical"), cloud: on("cloud") })
+      })
       .catch(() => setStableCount(null))
+    setBaseline(null)
+    getJson<{
+      queues: Array<{
+        id: string
+        name: string
+        createdAt: string
+        env: string
+        project?: string
+        total: number
+      }>
+    }>("/api/queues")
+      .then((r) => setRecent(r.queues))
+      .catch(() => setRecent([]))
     if (giat)
       getJson<{ enabled: boolean; slots: Array<{ os?: string; enabled: boolean }> }>("/api/browserstack")
         .then((r) => setIosSlots(r.enabled ? r.slots.filter((x) => x.os === "ios" && x.enabled).length : 0))
@@ -108,6 +131,10 @@ export function CreateQueueDialog({
   useEffect(() => {
     if (open && !nameTouched) setName(suggested)
   }, [open, nameTouched, suggested])
+
+  const baselineOptions = recent.filter((q) => (q.project ?? "robot") === project).slice(0, 40)
+  const baseline = baselinePick ?? baselineOptions.find((q) => q.env === env)?.id ?? ""
+  const baselineQueue = baselineOptions.find((q) => q.id === baseline)
 
   const timeoutSec = Math.round(Number(timeoutMin) * 60)
   const valid =
@@ -132,9 +159,11 @@ export function CreateQueueDialog({
             timeoutSec,
             retries: Number(retries),
             retryOnStable,
+            ...(retryOnStable ? { retryOn } : {}),
             shots,
             closeAppAfter,
             allowSameAccount: true,
+            ...(baseline ? { baselineId: baseline } : {}),
             testIds,
           }
         : {
@@ -144,10 +173,12 @@ export function CreateQueueDialog({
             timeoutSec,
             retries: Number(retries),
             retryOnStable,
+            ...(retryOnStable ? { retryOn } : {}),
             shots,
             closeAppAfter,
             allowSameAccount,
             waitFactor: Number(waitFactor),
+            ...(baseline ? { baselineId: baseline } : {}),
             testIds,
           },
     })
@@ -304,40 +335,54 @@ export function CreateQueueDialog({
               </Select>
             </div>
           </div>
-          <div className="flex items-start justify-between gap-4 rounded-md border p-3">
-            <div className="grid gap-1">
-              <Label htmlFor="q-retry-stable">Repetir falhas em celular físico ou BrowserStack</Label>
-              <p className="text-muted-foreground text-xs">
-                A 1ª tentativa roda em qualquer celular. Se o caso falhar, a nova tentativa vai para um
-                aparelho físico ou do BrowserStack, que não sofrem com a lentidão do emulador (espera até 10
-                min por um livre; depois, qualquer celular).
-              </p>
-              {retryOnStable && stableCount === 0 && (
-                <p
-                  className="text-xs text-amber-700 dark:text-amber-400"
-                  data-testid="queue-retry-stable-none"
-                >
-                  Nenhum celular físico ou BrowserStack ativo agora: a repetição vai para qualquer celular.
-                </p>
-              )}
-              {retryOnStable && retries === "0" && (
-                <p
-                  className="text-xs text-amber-700 dark:text-amber-400"
-                  data-testid="queue-retry-stable-zero"
-                >
-                  Com 0 tentativas extras não há repetição: escolha ao menos 1.
-                </p>
-              )}
+          <div className="grid gap-2 rounded-md border p-3" data-testid="queue-retry-stable">
+            <Label>Repetir falhas em</Label>
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              {(
+                [
+                  ["physical", "Celular físico", retryPhysical, setRetryPhysical],
+                  ["cloud", "BrowserStack", retryCloud, setRetryCloud],
+                ] as const
+              ).map(([k, label, on, set]) => (
+                <label key={k} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={on}
+                    onCheckedChange={(v) => {
+                      set(v === true)
+                      if (v === true && retries === "0") setRetries("1")
+                    }}
+                    data-testid={`queue-retry-${k}`}
+                  />
+                  {label}
+                  {stableCount && (
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      ({stableCount[k]} ativo(s))
+                    </span>
+                  )}
+                </label>
+              ))}
             </div>
-            <Switch
-              id="q-retry-stable"
-              checked={retryOnStable}
-              onCheckedChange={(v) => {
-                setRetryOnStable(v)
-                if (v && retries === "0") setRetries("1")
-              }}
-              data-testid="queue-retry-stable"
-            />
+            <p className="text-muted-foreground text-xs">
+              {retryOnStable
+                ? `A 1ª tentativa roda em qualquer celular. Se o caso falhar, a nova tentativa vai para ${retryPhysical && retryCloud ? "um celular físico ou do BrowserStack" : retryPhysical ? "um celular físico" : "o BrowserStack"}, que não sofre com a lentidão do emulador (espera até 10 min por um livre; depois, qualquer celular).`
+                : "Nenhum marcado: a nova tentativa roda em qualquer celular livre, inclusive emulador."}
+            </p>
+            {retryOnStable && stableCount && retryOn.every((k) => stableCount[k] === 0) && (
+              <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="queue-retry-stable-none">
+                Nenhum{" "}
+                {retryPhysical && retryCloud
+                  ? "celular físico ou BrowserStack"
+                  : retryPhysical
+                    ? "celular físico"
+                    : "BrowserStack"}{" "}
+                ativo agora: a repetição vai para qualquer celular.
+              </p>
+            )}
+            {retryOnStable && retries === "0" && (
+              <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="queue-retry-stable-zero">
+                Com 0 tentativas extras não há repetição: escolha ao menos 1.
+              </p>
+            )}
           </div>
           <div className="flex items-start justify-between gap-4 rounded-md border p-3">
             <div className="grid gap-1">
@@ -374,9 +419,31 @@ export function CreateQueueDialog({
                 · timeout {timeoutMin} min{!giat && ` · esperas ${formatFactor(Number(waitFactor))}`}
                 {!giat && (allowSameAccount ? " · mesma conta" : " · uma conta por vez")}
                 {closeAppAfter ? " · fecha o app" : " · app fica aberto"}
+                {baselineQueue ? ` · compara com ${baselineQueue.name}` : ""}
               </span>
             </CollapsibleTrigger>
             <CollapsibleContent className="grid gap-4">
+              <div className="grid gap-2">
+                <Label>Comparar com (ao vivo)</Label>
+                <Select value={baseline || "none"} onValueChange={(v) => setBaseline(v === "none" ? "" : v)}>
+                  <SelectTrigger className="w-full min-w-0" data-testid="queue-baseline">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Nenhuma</SelectItem>
+                    {baselineOptions.map((q) => (
+                      <SelectItem key={q.id} value={q.id}>
+                        {q.name} · {formatDateTime(q.createdAt)} · {giat ? q.env.toUpperCase() : q.env} ·{" "}
+                        {q.total} caso(s)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-muted-foreground text-xs">
+                  Enquanto a fila roda, a tela “Ao vivo” mostra caso a caso o que começou a falhar ou foi
+                  corrigido em relação a essa fila. Dá para escolher ou trocar depois.
+                </p>
+              </div>
               <div className="grid gap-2">
                 <Label htmlFor="q-timeout">Timeout por caso (min)</Label>
                 <Input

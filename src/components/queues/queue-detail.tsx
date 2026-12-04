@@ -1,9 +1,30 @@
 "use client"
 
-import { ArrowLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, ExternalLink, FileBarChart, FileCode2, GitCompareArrows, Folder, FolderOpen, FolderTree, List, Pause, Play, RotateCcw, Square } from "lucide-react"
+import {
+  Activity,
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Columns3,
+  ExternalLink,
+  FileBarChart,
+  FileCode2,
+  GitCompareArrows,
+  Folder,
+  FolderOpen,
+  FolderTree,
+  List,
+  Pause,
+  Play,
+  RotateCcw,
+  Square,
+  Video,
+} from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Fragment, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 
 import type { Item, ItemStatus, Queue } from "@/core/types"
 import { EmptyState, PageHeader } from "@/components/panel/page-header"
@@ -55,7 +76,13 @@ import {
   WAIT_FACTORS,
 } from "@/lib/format"
 import { massaLabel } from "@/core/massa"
-import { queueElapsedSec, RETRYABLE_ITEM_STATUSES, waitsForStable } from "@/core/queue-logic"
+import {
+  queueElapsedSec,
+  RETRY_TARGET_LABEL,
+  RETRYABLE_ITEM_STATUSES,
+  retryTargets,
+  waitsForStable,
+} from "@/core/queue-logic"
 import { allGroupKeys, buildTreeRows, type TreeRow } from "@/lib/catalog-tree"
 import { type ColumnDef, visibleColumns } from "@/lib/table-columns"
 import { type GroupStats, groupStats, type QueueTreeEntry, queueTreeEntries } from "@/lib/queue-tree"
@@ -117,7 +144,7 @@ const ITEM_COLUMNS: ColumnDef<ItemColumnKey>[] = [
   { key: "duracao", label: "Duração", width: 100, align: "right" },
   { key: "tent", label: "Tent.", width: 70, align: "center" },
   { key: "erro", label: "Erro", width: 320 },
-  { key: "print", label: "Print", width: 70 },
+  { key: "print", label: "Print", width: 110 },
   { key: "logs", label: "Logs", width: 110 },
   { key: "acoes", label: "", width: 52, hideable: false, resizable: false },
 ]
@@ -199,7 +226,12 @@ function ItemRow({
     num: <TableCell className="text-muted-foreground tabular-nums">{Number(it.id.slice(1))}</TableCell>,
     status: (
       <TableCell data-testid="item-status">
-        <StatusBadge {...itemBadge(it, { waitingStable: !!queue && waitsForStable(queue, it, now) })} />
+        <StatusBadge
+          {...itemBadge(it, {
+            waitingStable:
+              !!queue && waitsForStable(queue, it, now) && RETRY_TARGET_LABEL(retryTargets(queue)),
+          })}
+        />
       </TableCell>
     ),
     caso: (
@@ -208,7 +240,9 @@ function ItemRow({
           {it.name}
         </p>
         {!indent && (
-          <p className="text-muted-foreground truncate text-xs">{it.file.replace(/^(scenarios|tests)\//, "")}</p>
+          <p className="text-muted-foreground truncate text-xs">
+            {it.file.replace(/^(scenarios|tests)\//, "")}
+          </p>
         )}
       </TableCell>
     ),
@@ -223,7 +257,11 @@ function ItemRow({
               : "—"}
           </span>
           {a?.deviceKind && a.deviceKind !== "emulator" && it.attempts.length > 1 && (
-            <Badge variant="outline" className="h-4 px-1 font-sans text-[10px]" data-testid="item-retry-target">
+            <Badge
+              variant="outline"
+              className="h-4 px-1 font-sans text-[10px]"
+              data-testid="item-retry-target"
+            >
               {DEVICE_KIND_LABEL[a.deviceKind]}
             </Badge>
           )}
@@ -273,18 +311,32 @@ function ItemRow({
     ),
     print: (
       <TableCell onClick={(e) => e.stopPropagation()}>
-        {shot && a ? (
-          // o último print primeiro; o modal navega pelos outros da tentativa
-          <ScreenshotViewer
-            dir={a.dir}
-            files={[...(a.screenshots ?? [])].reverse()}
-            title={it.name}
-            limit={1}
-            thumbClassName="h-10 w-6 rounded border object-cover"
-          />
-        ) : (
-          <span className="text-muted-foreground text-xs">—</span>
-        )}
+        <div className="flex items-center gap-1.5">
+          {shot && a && (
+            // o último print primeiro; o modal navega pelos outros da tentativa
+            <ScreenshotViewer
+              dir={a.dir}
+              files={[...(a.screenshots ?? [])].reverse()}
+              title={it.name}
+              limit={1}
+              thumbClassName="h-10 w-6 rounded border object-cover"
+            />
+          )}
+          {a?.cloudUrl && (
+            <a
+              href={a.cloudUrl}
+              target="_blank"
+              rel="noreferrer"
+              title="Vídeo e logs no BrowserStack"
+              aria-label="Vídeo e logs no BrowserStack"
+              className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex items-center gap-0.5 rounded border px-1 py-0.5 text-[10px]"
+              data-testid="item-cloud-link"
+            >
+              <Video className="size-3" /> BS <ExternalLink className="size-2.5" />
+            </a>
+          )}
+          {!(shot && a) && !a?.cloudUrl && <span className="text-muted-foreground text-xs">—</span>}
+        </div>
       </TableCell>
     ),
     logs: (
@@ -378,25 +430,27 @@ function QueueOptionsBar({
         </Select>
       </label>
       {q.project !== "giat" && (
-      <label className="flex items-center gap-2">
-        <span className="text-muted-foreground">Esperas</span>
-        <Select
-          value={String(q.options.waitFactor ?? 1)}
-          onValueChange={(v) => run({ type: "set_queue_wait_factor", queueId: q.id, waitFactor: Number(v) })}
-          disabled={busy}
-        >
-          <SelectTrigger className="h-8 w-20" data-testid="queue-wait">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {WAIT_FACTORS.map((f) => (
-              <SelectItem key={f} value={String(f)}>
-                {formatFactor(f)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </label>
+        <label className="flex items-center gap-2">
+          <span className="text-muted-foreground">Esperas</span>
+          <Select
+            value={String(q.options.waitFactor ?? 1)}
+            onValueChange={(v) =>
+              run({ type: "set_queue_wait_factor", queueId: q.id, waitFactor: Number(v) })
+            }
+            disabled={busy}
+          >
+            <SelectTrigger className="h-8 w-20" data-testid="queue-wait">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {WAIT_FACTORS.map((f) => (
+                <SelectItem key={f} value={String(f)}>
+                  {formatFactor(f)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </label>
       )}
       <span className="text-muted-foreground text-xs">
         Aumentar as tentativas recoloca na fila os casos que falharam (até o novo limite). Vale na hora, mesmo
@@ -413,6 +467,11 @@ export function QueueDetail({ id }: { id: string }) {
   const [view, setView] = useState<"tree" | "list">("tree")
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [openItem, setOpenItem] = useState<string | null>(null)
+  // ?caso=<item> abre o detalhe do caso (links do "Ao vivo × referência")
+  useEffect(() => {
+    const caso = new URLSearchParams(window.location.search).get("caso")
+    if (caso) setOpenItem(caso)
+  }, [])
   const [liveSerial, setLive] = useState<string | null>(null)
   const [screen, setScreen] = useState<string | null>(null)
   const { data: screenInfo } = usePoll<ScreenInfo>("/api/screen", 10_000)
@@ -495,7 +554,7 @@ export function QueueDetail({ id }: { id: string }) {
             {q.name} <StatusBadge {...QUEUE_STATUS[q.status]} />
           </span>
         }
-        description={`${q.project === "giat" ? "GI-App-Test · " : ""}${q.platform === "ios" ? "iPhone (BrowserStack) · " : q.platform === "both" ? `Android + iPhone (${q.spread === "each" ? "cada caso nos dois" : "próximo celular livre"}) · ` : ""}Criada ${formatDateTime(q.createdAt)} · ambiente ${q.project === "giat" ? q.env.toUpperCase() : q.env} · timeout ${formatDuration(q.options.timeoutSec)} · ${q.options.retries} tentativa(s) extra(s) · ${q.project === "giat" ? "" : `esperas ${formatFactor(q.options.waitFactor)} · `}${q.options.closeAppAfter === false ? "app fica aberto ao fim do caso" : "fecha o app ao fim de cada caso"}${q.project === "giat" ? "" : ` · ${q.options.allowSameAccount ? "mesma conta em vários celulares" : "uma conta por vez"}`}${q.options.retryOnStable ? " · falhas repetidas em físico/BrowserStack" : ""}${q.options.shots === "all" ? " · prints de todos os passos" : ""}${q.items[0]?.pinSerial ? ` · Preso ao celular ${q.items[0].pinSerial}` : ""}`}
+        description={`${q.project === "giat" ? "GI-App-Test · " : ""}${q.platform === "ios" ? "iPhone (BrowserStack) · " : q.platform === "both" ? `Android + iPhone (${q.spread === "each" ? "cada caso nos dois" : "próximo celular livre"}) · ` : ""}Criada ${formatDateTime(q.createdAt)} · ambiente ${q.project === "giat" ? q.env.toUpperCase() : q.env} · timeout ${formatDuration(q.options.timeoutSec)} · ${q.options.retries} tentativa(s) extra(s) · ${q.project === "giat" ? "" : `esperas ${formatFactor(q.options.waitFactor)} · `}${q.options.closeAppAfter === false ? "app fica aberto ao fim do caso" : "fecha o app ao fim de cada caso"}${q.project === "giat" ? "" : ` · ${q.options.allowSameAccount ? "mesma conta em vários celulares" : "uma conta por vez"}`}${q.options.retryOnStable ? ` · falhas repetidas em ${RETRY_TARGET_LABEL(retryTargets(q))}` : ""}${q.options.shots === "all" ? " · prints de todos os passos" : ""}${q.items[0]?.pinSerial ? ` · Preso ao celular ${q.items[0].pinSerial}` : ""}`}
         actions={
           <>
             <Button variant="outline" asChild>
@@ -504,8 +563,21 @@ export function QueueDetail({ id }: { id: string }) {
               </Link>
             </Button>
             <Button variant="outline" asChild>
-              <Link href={`/filas/comparar?b=${q.id}`} data-testid="open-compare-queue" title="Comparar com a fila anterior (ou outra)">
+              <Link
+                href={`/filas/comparar?b=${q.id}`}
+                data-testid="open-compare-queue"
+                title="Comparar com a fila anterior (ou outra)"
+              >
                 <GitCompareArrows /> Comparar
+              </Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link
+                href={`/filas/${q.id}/ao-vivo`}
+                data-testid="open-live-compare"
+                title="Acompanhar esta fila contra uma fila de referência"
+              >
+                <Activity /> Ao vivo
               </Link>
             </Button>
             {q.status === "running" && (

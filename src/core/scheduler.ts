@@ -1,4 +1,4 @@
-import { waitsForStable } from "./queue-logic"
+import { retryTargets, type StableKind, waitsForStable } from "./queue-logic"
 import type { Item, Queue } from "./types"
 
 export interface FreeDevice {
@@ -52,8 +52,9 @@ export function schedule(
   freeDevices: FreeDevice[],
   running: RunningItem[],
   now: number = Date.now(),
-  /** há celular físico/BrowserStack em uso na fazenda (ligado e ativado)? Sem nenhum, a repetição não espera */
-  stableExists = true,
+  /** tipos de aparelho estável em uso na fazenda (físico ativado, vaga do BrowserStack ligada); true = os dois.
+   *  A repetição só espera pelos tipos escolhidos na fila que existem */
+  stableExists: boolean | ReadonlySet<StableKind> = true,
 ): Assignment[] {
   const locked = new Set(running.flatMap((r) => r.accounts))
   const free = [...freeDevices]
@@ -70,15 +71,22 @@ export function schedule(
     // celular livre de qualquer um (ou, com cada caso nas duas, o item já diz a plataforma).
     const qp = q.platform ?? "android"
     const want = it.platform ?? (qp === "both" ? null : qp)
-    const stable = stableExists && waitsForStable(q, it, now)
+    const targets = stableTargets(q, it)
     return (d: FreeDevice) =>
       (want === null || (d.platform ?? "android") === want) &&
       (!it.pinSerial || d.serial === it.pinSerial) && // "Rodar em…": só naquele celular
-      (!stable || d.kind === "physical" || d.kind === "cloud") // repetição: celular físico ou BrowserStack
+      (targets.length === 0 || targets.includes(d.kind as StableKind)) // repetição: físico e/ou BrowserStack
+  }
+  /** tipos para onde a repetição deste item vai agora ([] = qualquer celular) */
+  const kinds: ReadonlySet<StableKind> =
+    stableExists === true ? new Set(["physical", "cloud"]) : stableExists === false ? new Set() : stableExists
+  function stableTargets(q: Queue, it: Item): StableKind[] {
+    if (!waitsForStable(q, it, now)) return []
+    return retryTargets(q).filter((k) => kinds.has(k))
   }
   /** passada 1: casos presos a um celular e repetições esperando aparelho estável (não perdem a vez para as
    *  1ªs tentativas de filas mais antigas); passada 2: o resto */
-  const special = (q: Queue, it: Item) => !!it.pinSerial || (stableExists && waitsForStable(q, it, now))
+  const special = (q: Queue, it: Item) => !!it.pinSerial || stableTargets(q, it).length > 0
 
   for (const pass of [1, 2] as const) {
     for (const q of ordered) {

@@ -436,6 +436,14 @@ export class Runner {
     await Promise.all([...this.writeChains.values()])
   }
 
+  /** Referência do "ao vivo": precisa existir e ser do mesmo projeto (senão quase nenhum caso casa). */
+  private baselineError(id: string, project: "robot" | "giat"): string | undefined {
+    const b = this.queues.get(id)
+    if (!b) return "Fila de referência não encontrada"
+    if ((b.project ?? "robot") !== project) return "A fila de referência é de outro projeto"
+    return undefined
+  }
+
   /** Prints de passo ("Todos os passos") ocupam disco: apagados 7 dias depois do fim da tentativa (a cada 6 h). */
   private async pruneStepShots(): Promise<void> {
     const now = Date.now()
@@ -1003,6 +1011,10 @@ export class Runner {
             message: `A fila "${other.name}" usa outro ${otherApk ? "APK" : ".ipa"}. Um app por vez: aguarde, cancele ou use o mesmo app.`,
           }
         // "Rodar em…": o celular precisa existir, estar em uso nos testes e ser da plataforma da fila
+        if (c.input.baselineId) {
+          const err = this.baselineError(c.input.baselineId, c.input.project ?? "robot")
+          if (err) return { ok: false, message: err }
+        }
         if (c.input.pinSerial) {
           const d = this.devices.get(c.input.pinSerial)
           if (!d) return { ok: false, message: `Celular ${c.input.pinSerial} não encontrado` }
@@ -1087,6 +1099,7 @@ export class Runner {
             iosAppId: q.iosAppId,
             spread: q.spread,
             retryOnStable: q.options.retryOnStable,
+            retryOn: q.options.retryOn,
             shots: q.options.shots,
             pinSerial: q.items.find((i) => i.pinSerial)?.pinSerial,
             timeoutSec: q.options.timeoutSec,
@@ -1097,6 +1110,18 @@ export class Runner {
             testIds: ids,
           },
         })
+      }
+      case "set_queue_baseline": {
+        const q = this.queues.get(c.queueId)
+        if (!q) return { ok: false, message: "Fila não encontrada" }
+        if (c.baselineId === q.id) return { ok: false, message: "Escolha outra fila como referência" }
+        if (c.baselineId) {
+          const err = this.baselineError(c.baselineId, q.project ?? "robot")
+          if (err) return { ok: false, message: err }
+        }
+        const baselineId = c.baselineId ?? undefined
+        this.updateQueue(q.id, (cur) => ({ ...cur, baselineId }))
+        return { ok: true, message: baselineId ? "Referência escolhida" : "Referência removida" }
       }
       case "set_queue_retries": {
         const q = this.queues.get(c.queueId)
@@ -2112,12 +2137,16 @@ export class Runner {
       return
     }
     // repetição em aparelho estável só espera se a fazenda tem algum (físico ativado ou vaga do BrowserStack ligada)
-    const stableExists = [...this.devices.values()].some(
-      (d) =>
-        (d.kind === "physical" || d.kind === "cloud") &&
-        d.enabled !== false &&
-        (d.kind === "cloud" || d.enabled) &&
-        d.state !== "offline",
+    const stableExists = new Set(
+      [...this.devices.values()]
+        .filter(
+          (d) =>
+            (d.kind === "physical" || d.kind === "cloud") &&
+            d.enabled !== false &&
+            (d.kind === "cloud" || d.enabled) &&
+            d.state !== "offline",
+        )
+        .map((d) => d.kind as "physical" | "cloud"),
     )
     for (const a of schedule(queues, usable, running, Date.now(), stableExists)) {
       if (slots <= 0) break

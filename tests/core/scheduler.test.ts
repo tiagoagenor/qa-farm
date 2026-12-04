@@ -35,7 +35,10 @@ describe("schedule", () => {
     // Arrange
     const q = queue([item("A", ["usuario_pix"]), item("B", ["usuario_pix"]), item("C")])
     const running = [{ queueId: q.id, itemId: "A", serial: "emulator-5554", accounts: ["usuario_pix"] }]
-    const qRodando = { ...q, items: q.items.map((i) => (i.id === "A" ? { ...i, status: "running" as const } : i)) }
+    const qRodando = {
+      ...q,
+      items: q.items.map((i) => (i.id === "A" ? { ...i, status: "running" as const } : i)),
+    }
 
     // Act
     const result = schedule([qRodando], [device("emulator-5556")], running)
@@ -80,8 +83,14 @@ describe("schedule", () => {
 
   it("fila mais antiga tem prioridade", () => {
     // Arrange
-    const nova = queue([item("N1")], { id: "queue_20260924-120000_bbbbbb", createdAt: "2026-09-24T12:00:00.000Z" })
-    const antiga = queue([item("A1")], { id: "queue_20260924-090000_aaaaaa", createdAt: "2026-09-24T09:00:00.000Z" })
+    const nova = queue([item("N1")], {
+      id: "queue_20260924-120000_bbbbbb",
+      createdAt: "2026-09-24T12:00:00.000Z",
+    })
+    const antiga = queue([item("A1")], {
+      id: "queue_20260924-090000_aaaaaa",
+      createdAt: "2026-09-24T09:00:00.000Z",
+    })
 
     // Act
     const [primeira] = schedule([nova, antiga], [device("emulator-5554")], [])
@@ -166,7 +175,10 @@ describe("schedule", () => {
     const base = queue([item("A", ["usuario_x"]), item("B", ["usuario_x"])], {
       options: { timeoutSec: 60, retries: 0, allowSameAccount: true },
     })
-    const q = { ...base, items: base.items.map((i) => (i.id === "A" ? { ...i, status: "running" as const } : i)) }
+    const q = {
+      ...base,
+      items: base.items.map((i) => (i.id === "A" ? { ...i, status: "running" as const } : i)),
+    }
     const running = [{ queueId: q.id, itemId: "A", serial: "emulator-5554", accounts: ["usuario_x"] }]
 
     // Act
@@ -216,7 +228,12 @@ describe("schedule", () => {
 
   it("GI-App-Test em MOCK também usa o worker e o BrowserStack", () => {
     // Arrange
-    const giat = { ...queue([item("A"), item("B"), item("C")]), id: "q-mock", project: "giat" as const, env: "mock" as const }
+    const giat = {
+      ...queue([item("A"), item("B"), item("C")]),
+      id: "q-mock",
+      project: "giat" as const,
+      env: "mock" as const,
+    }
     const livres = [
       { ...device("server02:emulator-5554", 101), machineId: "server02" },
       { ...device("browserstack:1", 9001), machineId: "browserstack" },
@@ -245,7 +262,10 @@ describe("schedule · plataforma", () => {
     const out = schedule([ios, android], free, [])
 
     // Assert
-    expect(out.map((a) => `${a.queueId}→${a.serial}`).sort()).toEqual(["q-and→emulator-5554", "q-ios→browserstack:2"])
+    expect(out.map((a) => `${a.queueId}→${a.serial}`).sort()).toEqual([
+      "q-and→emulator-5554",
+      "q-ios→browserstack:2",
+    ])
   })
 })
 
@@ -283,11 +303,17 @@ describe("schedule · repetir em aparelho estável e celular escolhido", () => {
   const phys = { serial: "R5FAKE01", index: 20, kind: "physical" as const }
   const emu = { ...device("emulator-5554"), kind: "emulator" as const }
   const retry = (id: string, until: string) =>
-    item(id, [], { failRetries: 1, stableUntil: until, attempts: [attempt({ serial: "emulator-5556", status: "failed" })] })
+    item(id, [], {
+      failRetries: 1,
+      stableUntil: until,
+      attempts: [attempt({ serial: "emulator-5556", status: "failed" })],
+    })
 
   it("repetição dentro do prazo só vai para físico/BrowserStack; sem um livre, espera", () => {
     // Arrange
-    const q = queue([retry("R", "2026-12-04T12:05:00.000Z")], { options: { timeoutSec: 60, retries: 1, retryOnStable: true } })
+    const q = queue([retry("R", "2026-12-04T12:05:00.000Z")], {
+      options: { timeoutSec: 60, retries: 1, retryOnStable: true },
+    })
 
     // Act
     const onlyEmu = schedule([q], [emu], [], NOW)
@@ -299,7 +325,9 @@ describe("schedule · repetir em aparelho estável e celular escolhido", () => {
 
   it("prazo vencido: a repetição aceita qualquer celular (a fila não trava)", () => {
     // Arrange
-    const q = queue([retry("R", "2026-12-04T11:59:00.000Z")], { options: { timeoutSec: 60, retries: 1, retryOnStable: true } })
+    const q = queue([retry("R", "2026-12-04T11:59:00.000Z")], {
+      options: { timeoutSec: 60, retries: 1, retryOnStable: true },
+    })
 
     // Act
     const out = schedule([q], [emu], [], NOW)
@@ -323,16 +351,41 @@ describe("schedule · repetir em aparelho estável e celular escolhido", () => {
     expect(out.map((a) => `${a.itemId}→${a.serial}`).sort()).toEqual(["A1→emulator-5554", "R→R5FAKE01"])
   })
 
+  it("só BrowserStack: a repetição não vai para o físico; sem BrowserStack ativo na fazenda, vai para qualquer um", () => {
+    // Arrange
+    const cloud = { serial: "browserstack:1", index: 900, kind: "cloud" as const }
+    const q = queue([retry("R", "2026-12-04T12:05:00.000Z")], {
+      options: { timeoutSec: 60, retries: 1, retryOnStable: true, retryOn: ["cloud"] },
+    })
+
+    // Act
+    const physOnly = schedule([q], [phys, emu], [], NOW, new Set(["physical", "cloud"] as const))
+    const withCloud = schedule([q], [phys, emu, cloud], [], NOW, new Set(["physical", "cloud"] as const))
+    const noCloudInFarm = schedule([q], [emu], [], NOW, new Set(["physical"] as const))
+
+    // Assert
+    expect([physOnly, withCloud.map((a) => a.serial), noCloudInFarm.map((a) => a.serial)]).toEqual([
+      [],
+      ["browserstack:1"],
+      ["emulator-5554"],
+    ])
+  })
+
   it("caso preso a um celular só vai para ele e tem prioridade sobre filas mais antigas", () => {
     // Arrange
     const older = queue([item("A1"), item("A2")], { createdAt: "2026-12-04T10:00:00.000Z" })
-    const pinned = queue([item("P", [], { pinSerial: "R5FAKE01" })], { createdAt: "2026-12-04T11:00:00.000Z" })
+    const pinned = queue([item("P", [], { pinSerial: "R5FAKE01" })], {
+      createdAt: "2026-12-04T11:00:00.000Z",
+    })
 
     // Act
     const busy = schedule([pinned], [emu], [], NOW)
     const out = schedule([older, pinned], [phys, emu], [], NOW)
 
     // Assert
-    expect([busy, out.map((a) => `${a.itemId}→${a.serial}`).sort()]).toEqual([[], ["A1→emulator-5554", "P→R5FAKE01"]])
+    expect([busy, out.map((a) => `${a.itemId}→${a.serial}`).sort()]).toEqual([
+      [],
+      ["A1→emulator-5554", "P→R5FAKE01"],
+    ])
   })
 })

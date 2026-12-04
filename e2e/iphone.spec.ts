@@ -59,6 +59,8 @@ test("iPhone no BrowserStack: envia o .ipa, adiciona o iPhone pelo modal e a fil
   await expect(page).toHaveURL(/\/filas\/queue_/, { timeout: 30_000 })
   // 3 casos normais terminam; o caso INFRA do projeto simulado trava a única vaga (disjuntor), como no Android
   await expect(page.getByTestId("queue-progress")).toContainText("3 de 5 concluído(s)", { timeout: 120_000 })
+  // o link do vídeo/logs da sessão fica na lista, ao lado do print
+  await expect(page.getByTestId("item-cloud-link").first()).toHaveAttribute("href", /fake-browserstack\.invalid\/builds\/x\/sessions\//)
   const id = page.url().split("/filas/")[1]
   await command(page.request, { type: "cancel_queue", queueId: id })
   const body = (await (await page.request.get(`/api/queues/${id}`)).json()) as {
