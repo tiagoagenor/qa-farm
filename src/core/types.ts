@@ -173,6 +173,10 @@ export const DeviceSchema = z.object({
   currentItemId: z.string().optional(),
   currentTestName: z.string().optional(),
   qemuPid: z.number().int().optional(),
+  /** APK da fila ativa neste celular: conferido pelo md5 (verified) ou só pelo versionCode */
+  app: z
+    .object({ name: z.string().optional(), versionName: z.string().optional(), versionCode: z.number().int(), verified: z.boolean() })
+    .optional(),
   /** emulador desligado pelo usuário (só volta pelo "Ligar") */
   off: z.boolean().optional(),
   enabled: z.boolean().optional(), // "Usar nos testes": físico ativado / emulador no conjunto de testes

@@ -1740,6 +1740,20 @@ export class Runner {
         ...(m ? { machineId: m.id } : {}),
       })
     }
+    // qual APK está em cada celular: o da fila ativa (md5 conferido) ou só o versionCode lido do aparelho
+    for (const [serial, d] of next) {
+      if (d.appVersionCode === undefined) continue
+      const same =
+        !!meta &&
+        d.appVersionCode === meta.versionCode &&
+        (d.kind === "cloud" || this.apkChecked.get(serial) === meta.id) // BrowserStack: o APK vai pelo próprio md5
+      next.set(serial, {
+        ...d,
+        app: same
+          ? { name: meta.originalName, versionName: meta.versionName, versionCode: meta.versionCode, verified: true }
+          : { versionCode: d.appVersionCode, verified: false },
+      })
+    }
     // tela e memória reais (lidas uma vez por boot de cada celular)
     for (const [serial, d] of next) {
       this.readSpecs(d)

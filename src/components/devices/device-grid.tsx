@@ -1,6 +1,6 @@
 "use client"
 
-import { Camera, ChevronDown, MonitorPlay, MoreVertical, Power, PowerOff, RotateCw, Settings2 } from "lucide-react"
+import { Camera, ChevronDown, MonitorPlay, MoreVertical, Power, PowerOff, RotateCw, Settings2, ShieldCheck } from "lucide-react"
 import Link from "next/link"
 import { useState } from "react"
 
@@ -314,8 +314,32 @@ export function DeviceGrid() {
             />
           </div>
         )}
-        {d.appVersionCode !== undefined && (
-          <p className="text-muted-foreground">App instalado: versionCode {d.appVersionCode}</p>
+        {d.app ? (
+          <div className="grid gap-0.5" data-testid="device-app">
+            <p className="flex items-center gap-1">
+              <span className="text-muted-foreground">App:</span>
+              {d.app.versionName ? `${d.app.versionName} (${d.app.versionCode})` : `versionCode ${d.app.versionCode}`}
+              {d.app.verified ? (
+                <span
+                  className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-400"
+                  title="O md5 do APK instalado é o mesmo do APK da fila"
+                >
+                  <ShieldCheck className="size-3" /> conferido
+                </span>
+              ) : (
+                <span className="text-muted-foreground" title="Ainda não conferido pelo md5, ou não é o APK da fila ativa">
+                  · não conferido
+                </span>
+              )}
+            </p>
+            {d.app.name && (
+              <p className="text-muted-foreground font-mono text-[11px] leading-snug break-all" title={d.app.name}>
+                {d.app.name}
+              </p>
+            )}
+          </div>
+        ) : (
+          d.appVersionCode !== undefined && <p className="text-muted-foreground">App instalado: versionCode {d.appVersionCode}</p>
         )}
         {d.state === "busy" && d.currentQueueId && (
           <p className="truncate">

@@ -34,7 +34,8 @@ describe("build do app conferido pelo md5 antes de liberar o celular", () => {
     const installs = await workerWith("0123456789abcdef0123456789abcdef")
 
     // Assert
-    expect([installs, h!.logs.some((l) => l.includes("outro build instalado"))]).toEqual([1, true])
+    const app = h!.runner.snapshotForTests().devices.find((d) => d.machineId === "server02")?.app
+    expect([installs, h!.logs.some((l) => l.includes("outro build instalado")), app?.verified, app?.versionCode]).toEqual([1, true, true, 5528])
   })
 
   it("celular da server02 já com o mesmo APK (md5 igual) não reinstala", async () => {
