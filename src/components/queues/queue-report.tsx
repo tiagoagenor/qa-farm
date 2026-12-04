@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowLeft, ChevronDown, ClipboardCopy, Download, ExternalLink, FileText, Printer } from "lucide-react"
+import { ArrowLeft, ChevronDown, ClipboardCopy, Download, ExternalLink, FileText, GitCompareArrows, Printer } from "lucide-react"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useMemo, useState } from "react"
@@ -116,6 +116,11 @@ export function QueueReport({ id }: { id: string }) {
             <Button variant="outline" asChild>
               <Link href={`/filas/${id}`}>
                 <ArrowLeft /> Fila
+              </Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href={`/filas/comparar?b=${id}`} data-testid="report-compare">
+                <GitCompareArrows /> Comparar
               </Link>
             </Button>
             <Button variant="outline" onClick={copyMarkdown} data-testid="report-copy">

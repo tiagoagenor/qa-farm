@@ -1,6 +1,6 @@
 "use client"
 
-import { FileBarChart, Trash2 } from "lucide-react"
+import { FileBarChart, GitCompareArrows, Trash2 } from "lucide-react"
 import Link from "next/link"
 import { useState } from "react"
 
@@ -127,6 +127,11 @@ export function QueueList() {
         description="Cada fila distribui os casos entre os celulares livres. O histórico fica salvo aqui."
         actions={
           <>
+            <Button variant="outline" asChild disabled={queues.length < 2}>
+              <Link href="/filas/comparar" data-testid="open-compare">
+                <GitCompareArrows /> Comparar filas
+              </Link>
+            </Button>
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button variant="outline" disabled={finished.length === 0} data-testid="clear-queues">

@@ -15,6 +15,8 @@ export type VerdictKind = "parcial" | "aprovada" | "reprovada" | "inconclusiva"
 
 export interface ReportCase {
   id: string
+  /** id do caso no catálogo (estável entre filas: chave do comparador) */
+  testId: string
   name: string
   file: string
   folder: string
@@ -235,6 +237,7 @@ export function buildReport(
     if (d !== null && it.status !== "timeout" && lastEnded?.status !== "timeout") durations.push(d)
     cases.push({
       id: it.id,
+      testId: it.testId,
       name: it.name,
       file: it.file,
       folder,
@@ -390,7 +393,8 @@ export const caseClassLabel = (c: CaseClass) => CLASS_LABEL[c]
 /** Célula CSV segura: aspas quando preciso e ' na frente de =, +, -, @, tab e CR (fórmula no Excel). */
 export function csvCell(v: unknown): string {
   let s = v === null || v === undefined ? "" : String(v)
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
+  // número puro (ex.: -12,5) não é fórmula: fica como número para o Excel ordenar
+  if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(?:[.,]\d+)?$/.test(s)) s = `'${s}`
   return /[";\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 

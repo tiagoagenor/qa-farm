@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, ExternalLink, FileBarChart, FileCode2, Folder, FolderOpen, FolderTree, List, Pause, Play, RotateCcw, Square } from "lucide-react"
+import { ArrowLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, ExternalLink, FileBarChart, FileCode2, GitCompareArrows, Folder, FolderOpen, FolderTree, List, Pause, Play, RotateCcw, Square } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Fragment, useMemo, useState } from "react"
@@ -489,6 +489,11 @@ export function QueueDetail({ id }: { id: string }) {
             <Button variant="outline" asChild>
               <Link href={`/filas/${q.id}/relatorio`} data-testid="open-report">
                 <FileBarChart /> Relatório
+              </Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href={`/filas/comparar?b=${q.id}`} data-testid="open-compare-queue" title="Comparar com a fila anterior (ou outra)">
+                <GitCompareArrows /> Comparar
               </Link>
             </Button>
             {q.status === "running" && (
