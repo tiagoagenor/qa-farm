@@ -100,7 +100,10 @@ start_gimock() { # GI-Mock (ambiente MOCK do GI-App-Test): só se QAFARM_GIMOCK_
   alive "$RUN/gimock.pid" "server.js" && return 0
   log "subindo GI-Mock (porta ${QAFARM_GIMOCK_PORT:-?})"
   # roda com o .env do próprio GI-Mock (porta, Mongo, segredo), sem as variáveis do QA Farm
-  ( cd "$QAFARM_GIMOCK_DIR" && setsid nohup env -i HOME="$HOME" PATH="$PATH" NODE_ENV=production node server.js >> "$LOGS/gimock.log" 2>&1 < /dev/null 9>&- & echo $! > "$RUN/gimock.pid" )
+  cd "$QAFARM_GIMOCK_DIR" || return 0
+  setsid nohup env -i HOME="$HOME" PATH="$PATH" NODE_ENV=production node server.js >> "$LOGS/gimock.log" 2>&1 < /dev/null 9>&- &
+  echo $! > "$RUN/gimock.pid"
+  cd "$REPO" || exit 1
 }
 
 stop_one() { # $1 = pidfile
