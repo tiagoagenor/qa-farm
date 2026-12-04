@@ -1,4 +1,5 @@
 import fs from "node:fs/promises"
+import path from "node:path"
 
 import { afterEach, describe, expect, it } from "vitest"
 
@@ -61,6 +62,26 @@ describe("runner com máquina worker", () => {
       ["server01", "server02"],
       true,
     ])
+  })
+
+  it("fila do GI-App-Test roda também nos celulares do worker, com o serial local e o Appium do túnel", async () => {
+    // Arrange
+    await setup(0, 2, { giatDir: path.join(process.cwd(), "tests/fixtures/fake-giat") })
+    await h!.command({ type: "refresh_catalog", project: "giat" })
+    const ids = ["giat:smoke/app_abre.mjs", "giat:login/ct_login_01_valido.mjs"]
+
+    // Act
+    const qid = (await h!.command({ type: "create_queue", input: { ...queueInput(ids), env: "hml", project: "giat" } })).data!.queueId as string
+    const q = await h!.tickUntil(() => (done(live(qid)) ? live(qid) : undefined), 60_000)
+
+    // Assert
+    const a = q.items[0].attempts[0]
+    const consoleLog = await fs.readFile(path.join(h!.p.runs, a.dir, "console.log"), "utf8")
+    expect([
+      q.items.map((i) => i.status),
+      q.items.every((i) => i.attempts[0].machineId === "server02"),
+      / em emulator-55\d\d · HML · http:\/\/127\.0\.0\.1:\d+\/wd\/hub · systemPort 820\d/.test(consoleLog),
+    ]).toEqual([["passed", "passed"], true, true])
   })
 
   it("celular do worker ganha nome e índice próprios, sem colidir com os do mestre", async () => {

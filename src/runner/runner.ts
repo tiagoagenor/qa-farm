@@ -1843,7 +1843,7 @@ export class Runner {
     const it = q?.items.find((i) => i.id === a.itemId)
     const meta = await this.appMeta(q?.appId)
     if (!q || !it || !meta) return
-    if (q.project === "giat") return this.startGiatAttempt(q, it, a, index)
+    if (q.project === "giat") return this.startGiatAttempt(q, it, a, index, machineId)
     let snap = this.snapshot
     if (!snap || (q.snapshotHash && snap.hash !== q.snapshotHash)) {
       const dir = path.join(this.p.workspaces, q.snapshotHash ?? "")
@@ -2037,7 +2037,10 @@ export class Runner {
   }
 
   /** Caso do GI-App-Test: `node run.mjs` na pasta do projeto, no celular e no Appium que a fazenda escolheu. */
-  private async startGiatAttempt(q: Queue, it: Item, a: Assignment, index: number): Promise<void> {
+  private async startGiatAttempt(q: Queue, it: Item, a: Assignment, index: number, machineId?: string): Promise<void> {
+    // celular de worker: serial e índice LOCAIS da máquina (o Appium roda lá, alcançado pelo túnel)
+    const serial = machineId ? parseDeviceKey(a.serial, this.remote.ids()).serial : a.serial
+    const local = machineId ? splitIndex(index).local : index
     const n = it.attempts.length + 1
     const dir = this.p.attemptDir(q.id, it.id, n)
     await fsp.mkdir(dir, { recursive: true })
@@ -2050,16 +2053,16 @@ export class Runner {
       javaHome: this.cfg.javaHome,
       home: process.env.HOME ?? "",
       tmpDir: os.tmpdir(),
-      serial: a.serial,
+      serial,
       appiumUrl: this.appium.url(index),
-      systemPort: portsFor(index, this.cfg.appiumBasePort, this.cfg.devicesPerAppium).system,
+      systemPort: portsFor(local, this.cfg.appiumBasePort, this.cfg.devicesPerAppium).system,
       secrets,
     })
     const args = [
       path.join(this.cfg.giatDir, "run.mjs"),
       it.fileLongName,
       "-d",
-      a.serial,
+      serial,
       "--env",
       q.env.toUpperCase(),
       "--json",
@@ -2068,7 +2071,7 @@ export class Runner {
       String(q.options.timeoutSec),
     ]
     const spawned = launch(process.execPath, args, env, this.cfg.giatDir, path.join(dir, "console.log"))
-    await this.trackAttempt({ q, it, a, index, n, dir, pgid: spawned.pid, exited: spawned.exited, giat: true })
+    await this.trackAttempt({ q, it, a, index, machineId, n, dir, pgid: spawned.pid, exited: spawned.exited, giat: true })
   }
 
   /** Prints citados no --json do run.mjs (só de dentro do projeto) vão para a pasta da tentativa. */

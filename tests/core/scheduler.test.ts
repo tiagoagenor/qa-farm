@@ -194,14 +194,29 @@ describe("schedule", () => {
     expect(result.map((a) => a.serial)).toEqual(["server02:emulator-5554"])
   })
 
-  it("fila do GI-App-Test só usa celulares do mestre: worker e BrowserStack ficam para o Robot", () => {
+  it("fila do GI-App-Test usa celulares do mestre e do worker, nunca o BrowserStack", () => {
     // Arrange
     const giat = { ...queue([item("A"), item("B"), item("C")]), id: "q-giat", project: "giat" as const }
     const livres = [
-      { ...device("emulator-5554"), machineId: "server02" },
-      { ...device("browserstack:1"), machineId: "browserstack" },
+      { ...device("server02:emulator-5554", 101), machineId: "server02" },
+      { ...device("browserstack:1", 9001), machineId: "browserstack" },
       device("emulator-5556"),
     ]
+
+    // Act
+    const result = schedule([giat], livres, [])
+
+    // Assert
+    expect(result.map((a) => [a.itemId, a.serial])).toEqual([
+      ["A", "server02:emulator-5554"],
+      ["B", "emulator-5556"],
+    ])
+  })
+
+  it("GI-App-Test em MOCK só usa celulares do mestre (adb reverse do GI-Mock local)", () => {
+    // Arrange
+    const giat = { ...queue([item("A"), item("B")]), id: "q-mock", project: "giat" as const, env: "mock" as const }
+    const livres = [{ ...device("server02:emulator-5554", 101), machineId: "server02" }, device("emulator-5556")]
 
     // Act
     const result = schedule([giat], livres, [])

@@ -53,8 +53,10 @@ export function schedule(queues: Queue[], freeDevices: FreeDevice[], running: Ru
 
   for (const q of ordered) {
     if (free.length === 0) break
-    // GI-App-Test roda só nos celulares do mestre (sem worker e sem BrowserStack)
-    const eligible = (d: FreeDevice) => q.project !== "giat" || !d.machineId
+    // GI-App-Test: celulares do mestre e dos workers (Appium pelo túnel); nunca BrowserStack. MOCK usa
+    // `adb reverse` para o GI-Mock deste servidor: só nos celulares do mestre.
+    const eligible = (d: FreeDevice) =>
+      q.project !== "giat" || !d.machineId || (d.machineId !== "browserstack" && q.env !== "mock")
     const shared = q.options.allowSameAccount === true
     const pending = pendingByAccount(q.items)
     const candidates = q.items
