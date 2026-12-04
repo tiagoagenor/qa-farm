@@ -1,16 +1,19 @@
 "use client"
 
-import { Cloud, Plus, Trash2 } from "lucide-react"
+import { Check, ChevronDown, Cloud, Plus, Search, Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { StatusBadge } from "@/components/panel/status-badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { usePoll } from "@/hooks/use-poll"
 import { sendCommand } from "@/lib/client"
+import { cn } from "@/lib/utils"
 
 import type { MachinesDto } from "./machine-admin"
 
@@ -181,18 +184,7 @@ export function BrowserStackCard() {
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2">
-            <Select value={pick} onValueChange={setPick} disabled={!options.length}>
-              <SelectTrigger className="w-80" data-testid="bs-device-select">
-                <SelectValue placeholder={options.length ? "Escolha o modelo" : "Carregando modelos…"} />
-              </SelectTrigger>
-              <SelectContent>
-                {options.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>
-                    {o.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <ModelPicker options={options} value={pick} onChange={setPick} />
             <Button
               variant="outline"
               disabled={busy || !pick}
@@ -208,5 +200,93 @@ export function BrowserStackCard() {
         </div>
       </CardContent>
     </Card>
+  )
+}
+
+/** sem acento e minúsculo: "Galáxy" acha "galaxy" */
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+
+/** Escolha do modelo num modal: o campo só filtra a lista (todas as palavras precisam aparecer); o clique escolhe. */
+function ModelPicker({
+  options,
+  value,
+  onChange,
+}: {
+  options: Array<{ value: string; label: string }>
+  value: string
+  onChange: (v: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [filter, setFilter] = useState("")
+  const current = options.find((o) => o.value === value)
+  const shown = useMemo(() => {
+    const words = fold(filter).split(/\s+/).filter(Boolean)
+    return words.length ? options.filter((o) => words.every((w) => fold(o.label).includes(w))) : options
+  }, [options, filter])
+  const choose = (v: string) => {
+    onChange(v)
+    setOpen(false)
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        className="w-80 justify-between font-normal"
+        disabled={!options.length}
+        onClick={() => {
+          setFilter("")
+          setOpen(true)
+        }}
+        data-testid="bs-device-select"
+      >
+        <span className={cn("truncate", !current && "text-muted-foreground")}>
+          {current?.label ?? (options.length ? "Escolha o modelo" : "Carregando modelos…")}
+        </span>
+        <ChevronDown className="opacity-50" />
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="flex max-h-[85vh] flex-col gap-3 sm:max-w-lg" data-testid="bs-device-dialog">
+          <DialogHeader>
+            <DialogTitle>Escolher modelo</DialogTitle>
+            <DialogDescription>
+              {shown.length} de {options.length} modelo(s) do BrowserStack. Digite para filtrar (ex.: s22 12).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="relative">
+            <Search className="text-muted-foreground absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
+            <Input
+              autoFocus
+              className="pl-8"
+              placeholder="Filtrar por modelo ou versão do Android"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              data-testid="bs-device-filter"
+              aria-label="Filtrar modelos"
+            />
+          </div>
+          <div role="listbox" aria-label="Modelos" className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+            {shown.length === 0 ? (
+              <p className="text-muted-foreground py-6 text-center text-sm">Nenhum modelo com esse filtro.</p>
+            ) : (
+              shown.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="option"
+                  aria-selected={o.value === value}
+                  onClick={() => choose(o.value)}
+                  className="hover:bg-muted focus-visible:bg-muted flex w-full items-center justify-between rounded-md px-2 py-2 text-left text-sm outline-none"
+                >
+                  {o.label}
+                  {o.value === value && <Check className="size-4" />}
+                </button>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

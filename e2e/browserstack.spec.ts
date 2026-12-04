@@ -22,7 +22,12 @@ test("adicionar vaga do BrowserStack pela tela, ligar e ver a vaga pronta em Cel
 
   // Act
   await card.getByTestId("bs-device-select").click()
-  await page.getByRole("option", { name: "Samsung Galaxy S22 · Android 12.0" }).click()
+  const dialog = page.getByTestId("bs-device-dialog")
+  await dialog.getByTestId("bs-device-filter").fill("galaxy s22 12")
+  await expect(dialog.getByRole("option")).toHaveCount(1)
+  await dialog.getByRole("option", { name: "Samsung Galaxy S22 · Android 12.0" }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(card.getByTestId("bs-device-select")).toHaveText("Samsung Galaxy S22 · Android 12.0")
   await card.getByTestId("bs-add-slot").click()
   await expect(card.getByTestId("bs-slot")).toHaveCount(1, { timeout: 15_000 })
   await card.getByTestId("bs-enabled").click()
