@@ -1,6 +1,6 @@
 "use client"
 
-import { Camera, ChevronDown, MonitorPlay, MoreVertical, Power, RotateCw, Settings2 } from "lucide-react"
+import { Camera, ChevronDown, MonitorPlay, MoreVertical, Power, PowerOff, RotateCw, Settings2 } from "lucide-react"
 import Link from "next/link"
 import { useState } from "react"
 
@@ -242,11 +242,29 @@ export function DeviceGrid() {
                   <Settings2 /> Memória e tela deste celular
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  disabled={d.state === "busy"}
+                  disabled={d.state === "busy" || d.off}
                   onClick={() => run({ type: "restart_device", serial: d.serial })}
                 >
                   <RotateCw /> Reiniciar celular
                 </DropdownMenuItem>
+                {d.off ? (
+                  <DropdownMenuItem
+                    onClick={() => run({ type: "start_device", serial: d.serial })}
+                    data-testid="device-start-one"
+                  >
+                    <Power /> Ligar este celular
+                  </DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={d.state === "busy"}
+                    title={d.state === "busy" ? "Ocupado com um caso" : undefined}
+                    onClick={() => run({ type: "stop_device", serial: d.serial })}
+                    data-testid="device-stop-one"
+                  >
+                    <PowerOff /> Desligar este celular
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -312,6 +330,18 @@ export function DeviceGrid() {
           </p>
         )}
         {d.note && <p className="text-muted-foreground">{d.note}</p>}
+        {d.off && d.state === "offline" && d.adbState === "missing" && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-fit"
+            disabled={busy}
+            onClick={() => run({ type: "start_device", serial: d.serial })}
+            data-testid="device-start-one-card"
+          >
+            <Power /> Ligar
+          </Button>
+        )}
         {d.kind === "cloud" && (
           <Button
             variant="outline"

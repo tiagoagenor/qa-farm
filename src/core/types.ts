@@ -173,6 +173,8 @@ export const DeviceSchema = z.object({
   currentItemId: z.string().optional(),
   currentTestName: z.string().optional(),
   qemuPid: z.number().int().optional(),
+  /** emulador desligado pelo usuário (só volta pelo "Ligar") */
+  off: z.boolean().optional(),
   enabled: z.boolean().optional(), // "Usar nos testes": físico ativado / emulador no conjunto de testes
   note: z.string().optional(),
   updatedAt: z.string(),
@@ -209,6 +211,8 @@ export const DesiredSchema = z.object({
   devices: z.number().int().min(0).max(18),
   /** emuladores desejados em cada worker (id da máquina → quantidade) */
   machines: z.record(z.string(), z.number().int().min(0).max(18)).optional(),
+  /** emuladores desligados um a um pelo usuário ("máquina:índice local"): a reconciliação não religa */
+  off: z.array(z.string()).optional(),
 })
 
 /** Aparelhos físicos ativados para testes: serial → índice fixo (portas do Appium/UiAutomator2). */
@@ -307,6 +311,8 @@ export const CommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("deploy_machine"), id: z.string() }),
   z.object({ type: z.literal("rotate_machine_token"), id: z.string() }),
   z.object({ type: z.literal("restart_device"), serial: z.string() }),
+  z.object({ type: z.literal("stop_device"), serial: z.string().min(1).max(100) }),
+  z.object({ type: z.literal("start_device"), serial: z.string().min(1).max(100) }),
   z.object({ type: z.literal("set_physical"), serial: z.string().min(1).max(100), enabled: z.boolean() }),
   z.object({ type: z.literal("set_emulator_enabled"), serial: z.string().min(1).max(100), enabled: z.boolean() }),
   z.object({ type: z.literal("restart_appiums") }),

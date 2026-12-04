@@ -372,7 +372,10 @@ export class RemoteMachines {
       if (!missing.length) continue
       r.lastDesiredAttempt = Date.now()
       this.log(`${r.m.id}: faltam celulares ${missing.join(",")} (desejado ${r.desired}) → ligando`)
-      r.ops.push({ kind: "start", count: r.desired })
+      // algum fora (manutenção ou desligado pelo usuário): liga só os que faltam, senão o "start" religaria ele
+      const skipped = Array.from({ length: r.desired }, (_, k) => k + 1).some((i) => inMaintenance(r.m.id, i))
+      if (skipped) r.ops.push(...missing.map((index) => ({ kind: "startOne" as const, index })))
+      else r.ops.push({ kind: "start", count: r.desired })
     }
   }
 

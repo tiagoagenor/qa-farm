@@ -159,6 +159,8 @@ export class Runner {
   private physical = new Map<string, number>() // aparelhos físicos ativados: serial → índice fixo
   private disabledEmulators = new Set<string>() // emuladores ligados mas fora do conjunto de testes
   private maintenance = new Map<number, { since: string; reason: string }>()
+  /** emuladores desligados um a um pelo usuário ("máquina:índice local"); só voltam pelo "Ligar" */
+  private devicesOff = new Set<string>()
   private farmOps: FarmOp[] = []
   private farmBusy = false
   private farmJob?: { command: string; startedAt: string }
@@ -279,7 +281,11 @@ export class Runner {
   }
 
   private async saveDesired(): Promise<void> {
-    await writeJsonAtomic(this.p.desired, { devices: this.desired, machines: this.remote.desiredMap() })
+    await writeJsonAtomic(this.p.desired, {
+      devices: this.desired,
+      machines: this.remote.desiredMap(),
+      off: [...this.devicesOff].sort(),
+    })
   }
 
   // ------------------------------------------------------------ início ---
@@ -349,6 +355,7 @@ export class Runner {
     }
     const desired = await readJson(this.p.desired, DesiredSchema, { devices: 0 })
     this.desired = desired.devices
+    this.devicesOff = new Set(desired.off ?? [])
     await this.remote.load(desired.machines ?? {})
     // chave SSH dedicada do mestre (a página Máquinas mostra a pública para colar no worker)
     await this.remote
@@ -761,6 +768,18 @@ export class Runner {
     return `${machineId ?? this.cfg.machineId}:${machineId ? splitIndex(index).local : index}`
   }
 
+  /** Emulador desligado pelo usuário (índice global). */
+  private isOff(index: number): boolean {
+    const { slot, local } = splitIndex(index)
+    const id = slot ? this.remote.bySlot(slot)?.id : this.cfg.machineId
+    return !!id && this.devicesOff.has(`${id}:${local}`)
+  }
+
+  /** Esquece os desligados de uma máquina ("Ligar N", "Desligar todos" e reinício da máquina valem para todos). */
+  private clearOff(machineId: string): void {
+    for (const k of [...this.devicesOff]) if (k.startsWith(`${machineId}:`)) this.devicesOff.delete(k)
+  }
+
   /** Perfil padrão da máquina e os dos celulares dela com perfil próprio (índice local → perfil). */
   private profilesFor(machineId: string): { profile?: EmulatorProfile; devices: Record<string, EmulatorProfile> } {
     const prefix = `${machineId}:`
@@ -1135,11 +1154,13 @@ export class Runner {
           if (c.count > m.maxDevices)
             return { ok: false, message: `${m.name} aceita no máximo ${m.maxDevices} emuladores` }
           this.remote.setDesired(m.id, c.count)
+          this.clearOff(m.id)
           this.remote.queueOp(m.id, { kind: "start", count: c.count })
           await this.saveDesired()
           return { ok: true, message: `Ligando ${c.count} celular(es) em ${m.name}` }
         }
         this.desired = c.count
+        this.clearOff(this.cfg.machineId)
         await this.saveDesired()
         this.farmOps.push({ kind: "start", count: c.count })
         this.lastDesiredAttempt = Date.now()
@@ -1174,6 +1195,8 @@ export class Runner {
         await writeJsonAtomic(this.p.emulatorProfiles, this.emulatorProfiles)
         const desc = profileLabel(c.profile)
         if (!c.restart) return { ok: true, message: `${name}: ${desc} — vale para os emuladores ligados a partir de agora` }
+        this.clearOff(id)
+        await this.saveDesired()
         if (m) {
           const n = this.remote.desiredOf(m.id)
           this.remote.queueOp(m.id, { kind: "stopAll" }, ...(n > 0 ? [{ kind: "start" as const, count: n }] : []))
@@ -1193,6 +1216,7 @@ export class Runner {
           if ([...this.running.values()].some((r) => r.machineId === m.id))
             return { ok: false, message: `Há casos rodando em ${m.name}. Aguarde ou cancele antes.` }
           this.remote.setDesired(m.id, 0)
+          this.clearOff(m.id)
           this.remote.queueOp(m.id, { kind: "stopAll" })
           await this.saveDesired()
           return { ok: true, message: `Desligando os celulares de ${m.name}` }
@@ -1200,6 +1224,7 @@ export class Runner {
         if ([...this.running.values()].some((r) => !r.machineId))
           return { ok: false, message: "Há casos em execução. Pause ou cancele as filas antes." }
         this.desired = 0
+        this.clearOff(this.cfg.machineId)
         await this.saveDesired()
         this.farmOps = [{ kind: "stopAll" }]
         this.maintenance.clear()
@@ -1215,6 +1240,37 @@ export class Runner {
           return { ok: false, message: "Celular ocupado com um caso" }
         this.restartDevice(d.index, "reinício pedido pelo usuário")
         return { ok: true, message: `Reiniciando ${c.serial}` }
+      }
+      case "stop_device":
+      case "start_device": {
+        const d = this.devices.get(c.serial)
+        if (!d || d.kind !== "emulator" || !d.index)
+          return { ok: false, message: "Só emuladores da fazenda podem ser ligados ou desligados um a um" }
+        const { local } = splitIndex(d.index)
+        const m = d.machineId ? this.remote.get(d.machineId) : undefined
+        if (d.machineId && !m) return { ok: false, message: "Máquina não encontrada" }
+        if (m && !this.remote.isReachable(m.id)) return { ok: false, message: `${m.name} não está respondendo` }
+        const key = `${m?.id ?? this.cfg.machineId}:${local}`
+        const op: FarmOp = c.type === "stop_device" ? { kind: "stopOne", index: local } : { kind: "startOne", index: local }
+        if (c.type === "stop_device") {
+          if ([...this.running.values()].some((r) => r.serial === c.serial))
+            return { ok: false, message: "Celular ocupado com um caso. Aguarde terminar ou cancele o caso." }
+          this.devicesOff.add(key)
+          this.maintenance.delete(d.index)
+          this.appVersions.delete(c.serial)
+          this.prepared.delete(c.serial)
+        } else {
+          if (!this.devicesOff.has(key) && d.state !== "offline") return { ok: true, message: `${c.serial} já está ligado` }
+          this.devicesOff.delete(key)
+          // aparece como "Manutenção · ligando" até o startOne terminar (e não é tratado como "sumiu do adb")
+          this.maintenance.set(d.index, { since: new Date().toISOString(), reason: "ligando (pedido do usuário)" })
+        }
+        await this.saveDesired()
+        if (m) this.remote.queueOp(m.id, op)
+        else this.farmOps.push(op.kind === "stopOne" ? { kind: "stopOne", index: d.index } : { kind: "startOne", index: d.index })
+        this.lastDeviceRefresh = 0
+        this.log(`${c.type === "stop_device" ? "desligar" : "ligar"} ${c.serial} (pedido do usuário)`)
+        return { ok: true, message: c.type === "stop_device" ? `Desligando ${c.serial}` : `Ligando ${c.serial}` }
       }
       case "set_physical": {
         const d = this.devices.get(c.serial)
@@ -1401,7 +1457,7 @@ export class Runner {
 
   // ------------------------------------------------------------- celulares ---
   private restartDevice(index: number, reason: string): void {
-    if (this.maintenance.has(index)) return
+    if (this.maintenance.has(index) || this.isOff(index)) return
     const { slot, local } = splitIndex(index)
     const m = slot ? this.remote.bySlot(slot) : undefined
     if (slot && (!m || !this.remote.isReachable(m.id))) return // worker sem resposta: não mexe nos emuladores dele
@@ -1424,7 +1480,7 @@ export class Runner {
         ),
       (id, local) => {
         const m = this.remote.get(id)
-        return !!m && this.maintenance.has(globalIndex(m.slot, local))
+        return !!m && (this.maintenance.has(globalIndex(m.slot, local)) || this.devicesOff.has(`${id}:${local}`))
       },
     )
     // desativada e sem casos rodando: termina de drenar
@@ -1596,7 +1652,8 @@ export class Runner {
         prev.machineId === BS_MACHINE_ID ||
         !idx ||
         next.has(prev.serial) ||
-        this.maintenance.has(idx)
+        this.maintenance.has(idx) ||
+        prev.off // cartão "desligado pelo usuário" (ou desligando): sumir do adb é o esperado
       )
         continue
       if (prev.machineId) {
@@ -1634,20 +1691,49 @@ export class Runner {
     }
 
     // emuladores em manutenção que nem aparecem no adb continuam visíveis
-    for (const [idx, m] of this.maintenance) {
-      const serial = serialFromIndex(idx)
+    for (const [idx, mt] of this.maintenance) {
+      const { slot, local } = splitIndex(idx)
+      const m = slot ? this.remote.bySlot(slot) : undefined
+      if (slot && !m) continue
+      const serial = m ? deviceKey(m.id, serialFromIndex(local)) : serialFromIndex(idx)
       if (!next.has(serial)) {
         next.set(serial, {
           serial,
           kind: "emulator",
           adbState: "missing",
           index: idx,
-          name: `farm-${String(idx).padStart(2, "0")}`,
+          name: `farm-${String(local).padStart(2, "0")}`,
           state: "maintenance",
-          note: m.reason,
+          note: mt.reason,
           updatedAt: now,
+          ...(m ? { machineId: m.id } : {}),
         })
       }
+    }
+    // emuladores desligados pelo usuário continuam visíveis (com o "Ligar")
+    for (const key of this.devicesOff) {
+      const [id, n] = [key.slice(0, key.lastIndexOf(":")), Number(key.slice(key.lastIndexOf(":") + 1))]
+      const m = id === this.cfg.machineId ? null : this.remote.get(id)
+      if (id !== this.cfg.machineId && !m) continue
+      const serial = m ? deviceKey(m.id, serialFromIndex(n)) : serialFromIndex(n)
+      const cur = next.get(serial)
+      if (cur) {
+        // ainda no adb enquanto desliga: fora do despacho (não recebe caso novo)
+        next.set(serial, { ...cur, state: cur.state === "busy" ? "busy" : "offline", off: true, note: "Desligando (pedido do usuário)" })
+        continue
+      }
+      next.set(serial, {
+        serial,
+        kind: "emulator",
+        adbState: "missing",
+        index: m ? globalIndex(m.slot, n) : n,
+        name: `farm-${String(n).padStart(2, "0")}`,
+        state: "offline",
+        off: true,
+        note: "Desligado por você — não liga sozinho",
+        updatedAt: now,
+        ...(m ? { machineId: m.id } : {}),
+      })
     }
     // tela e memória reais (lidas uma vez por boot de cada celular)
     for (const [serial, d] of next) {
@@ -1716,13 +1802,15 @@ export class Runner {
     const present = new Set(
       [...this.devices.values()].filter((d) => d.kind === "emulator" && !d.machineId).map((d) => d.index),
     )
-    const missing = Array.from({ length: this.desired }, (_, k) => k + 1).filter(
-      (i) => !present.has(i) && !this.maintenance.has(i),
-    )
+    const range = Array.from({ length: this.desired }, (_, k) => k + 1)
+    const skip = (i: number) => this.maintenance.has(i) || this.isOff(i)
+    const missing = range.filter((i) => !present.has(i) && !skip(i))
     if (missing.length === 0) return
     this.lastDesiredAttempt = Date.now()
     this.log(`faltam celulares ${missing.join(",")} (desejado ${this.desired}) → ligando`)
-    this.farmOps.push({ kind: "start", count: this.desired })
+    // algum fora (manutenção ou desligado pelo usuário): liga só os que faltam, senão o "start" religaria ele
+    if (range.some(skip)) this.farmOps.push(...missing.map((index) => ({ kind: "startOne" as const, index })))
+    else this.farmOps.push({ kind: "start", count: this.desired })
   }
 
   private processFarmOps(): void {
