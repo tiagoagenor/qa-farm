@@ -49,6 +49,31 @@ describe("BrowserStack como fonte de celulares", () => {
     ]).toEqual([true, 1, ["failed", "passed", "passed"], true])
   })
 
+  it("fila do GI-App-Test (inclusive MOCK) roda nas vagas do BrowserStack com o APK enviado e marca o resultado", async () => {
+    // Arrange
+    h = await makeHarness({ emulators: 0, giatDir: path.join(process.cwd(), "tests/fixtures/fake-giat") })
+    for (let i = 0; i < 2; i++) await h.command({ type: "bs_add_slot", device: "Samsung Galaxy S22", osVersion: "12.0" })
+    await h.command({ type: "bs_set_enabled", enabled: true })
+    await h.command({ type: "refresh_catalog", project: "giat" })
+    const ids = ["giat:smoke/app_abre.mjs", "giat:login/ct_login_02_FAIL.mjs"]
+
+    // Act
+    const qid = (await h.command({ type: "create_queue", input: { ...queueInput(ids), env: "mock", project: "giat" } })).data!.queueId as string
+    const q = await h.tickUntil(() => (done(live(qid)) ? live(qid) : undefined), 30_000)
+
+    // Assert
+    const bs = await fakeBs()
+    const atts = q.items.flatMap((i) => i.attempts)
+    const consoleLog = await fs.readFile(path.join(h.p.runs, atts[0].dir, "console.log"), "utf8")
+    expect([
+      atts.every((a) => a.machineId === "browserstack" && a.serial.startsWith("browserstack:")),
+      q.items.map((i) => i.status).sort(),
+      Object.values(bs.statuses).sort(),
+      atts.every((a) => a.cloudUrl?.includes("/sessions/")),
+      /· MOCK · https?:\/\/.*browserstack.* · systemPort undefined · app bs:\/\/.* em Samsung Galaxy S22/.test(consoleLog),
+    ]).toEqual([true, ["failed", "passed"], ["failed", "passed"], true, true])
+  })
+
   it("BrowserStack desligado: as vagas não recebem casos", async () => {
     // Arrange
     await withSlots(2, false)

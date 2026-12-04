@@ -194,7 +194,7 @@ describe("schedule", () => {
     expect(result.map((a) => a.serial)).toEqual(["server02:emulator-5554"])
   })
 
-  it("fila do GI-App-Test usa celulares do mestre e do worker, nunca o BrowserStack", () => {
+  it("fila do GI-App-Test usa celulares do mestre, do worker e do BrowserStack", () => {
     // Arrange
     const giat = { ...queue([item("A"), item("B"), item("C")]), id: "q-giat", project: "giat" as const }
     const livres = [
@@ -209,11 +209,12 @@ describe("schedule", () => {
     // Assert
     expect(result.map((a) => [a.itemId, a.serial])).toEqual([
       ["A", "server02:emulator-5554"],
-      ["B", "emulator-5556"],
+      ["B", "browserstack:1"],
+      ["C", "emulator-5556"],
     ])
   })
 
-  it("GI-App-Test em MOCK também usa o worker (GI-Mock pelo túnel), nunca o BrowserStack", () => {
+  it("GI-App-Test em MOCK também usa o worker e o BrowserStack", () => {
     // Arrange
     const giat = { ...queue([item("A"), item("B"), item("C")]), id: "q-mock", project: "giat" as const, env: "mock" as const }
     const livres = [
@@ -226,6 +227,6 @@ describe("schedule", () => {
     const result = schedule([giat], livres, [])
 
     // Assert
-    expect(result.map((a) => a.serial)).toEqual(["server02:emulator-5554", "emulator-5556"])
+    expect(result.map((a) => a.serial)).toEqual(["server02:emulator-5554", "browserstack:1", "emulator-5556"])
   })
 })

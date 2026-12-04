@@ -2039,8 +2039,9 @@ export class Runner {
 
   /** Caso do GI-App-Test: `node run.mjs` na pasta do projeto, no celular e no Appium que a fazenda escolheu. */
   private async startGiatAttempt(q: Queue, it: Item, a: Assignment, index: number, machineId?: string): Promise<void> {
+    const cloud = machineId === BS_MACHINE_ID
     // celular de worker: serial e índice LOCAIS da máquina (o Appium roda lá, alcançado pelo túnel)
-    const serial = machineId ? parseDeviceKey(a.serial, this.remote.ids()).serial : a.serial
+    const serial = machineId && !cloud ? parseDeviceKey(a.serial, this.remote.ids()).serial : a.serial
     const local = machineId ? splitIndex(index).local : index
     const n = it.attempts.length + 1
     const dir = this.p.attemptDir(q.id, it.id, n)
@@ -2055,10 +2056,31 @@ export class Runner {
       home: process.env.HOME ?? "",
       tmpDir: os.tmpdir(),
       serial,
-      appiumUrl: this.appium.url(index),
-      systemPort: portsFor(local, this.cfg.appiumBasePort, this.cfg.devicesPerAppium).system,
+      appiumUrl: cloud ? this.ad.browserstack.hubUrl : this.appium.url(index),
+      systemPort: cloud ? 0 : portsFor(local, this.cfg.appiumBasePort, this.cfg.devicesPerAppium).system,
       secrets,
     })
+    if (cloud) {
+      // vaga do BrowserStack: sessão na nuvem com o APK já enviado (mesmos dados que o Robot recebe)
+      const meta = await this.appMeta(q.appId)
+      const bs = meta ? this.bsEnv(a.serial, q.name, it.name, meta) : {}
+      if (!bs.QAFARM_BS_APP) {
+        await fsp.writeFile(path.join(dir, "console.log"), "[fazenda] APK ainda não está no BrowserStack\n")
+        return
+      }
+      delete env.SYSTEM_PORT
+      Object.assign(env, {
+        APPIUM_URL: this.ad.browserstack.hubUrl,
+        GIAT_BS_APP: bs.QAFARM_BS_APP,
+        GIAT_BS_USER: bs.QAFARM_BS_USER,
+        GIAT_BS_SECRET: bs.QAFARM_BS_KEY,
+        GIAT_BS_DEVICE: bs.QAFARM_BS_DEVICE,
+        GIAT_BS_OS: bs.QAFARM_BS_OS,
+        GIAT_BS_BUILD: bs.QAFARM_BS_BUILD,
+        GIAT_BS_SESSION: bs.QAFARM_BS_SESSION,
+        GIAT_SESSION_FILE: path.join(dir, "session.json"),
+      })
+    }
     const args = [
       path.join(this.cfg.giatDir, "run.mjs"),
       it.fileLongName,
@@ -2071,7 +2093,7 @@ export class Runner {
       "--timeout",
       String(q.options.timeoutSec),
     ]
-    if (q.env === "mock") await this.giatMockReverse(serial, machineId, path.join(dir, "console.log"))
+    if (q.env === "mock" && !cloud) await this.giatMockReverse(serial, machineId, path.join(dir, "console.log"))
     const spawned = launch(process.execPath, args, env, this.cfg.giatDir, path.join(dir, "console.log"))
     await this.trackAttempt({ q, it, a, index, machineId, n, dir, pgid: spawned.pid, exited: spawned.exited, giat: true })
   }
