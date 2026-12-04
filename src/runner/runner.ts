@@ -274,6 +274,7 @@ export class Runner {
     const prefix = `${id}:`
     for (const k of [...this.appVersions.keys()]) if (k.startsWith(prefix)) this.appVersions.delete(k)
     for (const k of [...this.prepared]) if (k.startsWith(prefix)) this.prepared.delete(k)
+    for (const k of [...this.apkChecked.keys()]) if (k.startsWith(prefix)) this.apkChecked.delete(k)
     const m = this.remote.get(id)
     if (m)
       for (const i of [...this.maintenance.keys()])
@@ -1601,12 +1602,16 @@ export class Runner {
               this.appVersions.set(d.serial, await this.adb.versionCode(d.serial, meta.package))
             }
             const vc = this.appVersions.get(d.serial)
-            // mesmo versionCode pode ser outro build (ex.: sem os ids): confere o md5 do base.apk uma vez por app
+            // mesmo versionCode pode ser outro build (ex.: outro mock, sem os ids): antes de liberar o celular confere
+            // o md5 do base.apk (mestre e workers). Sem conseguir ler o md5, reinstala — nunca libera sem conferir.
             let otherBuild = false
             if (vc === meta.versionCode && meta.md5 && this.apkChecked.get(d.serial) !== meta.id) {
-              const md5 = await this.adb.apkMd5(d.serial, meta.package)
-              if (md5 && md5 !== meta.md5 && this.installedBy.get(d.serial) !== meta.id) otherBuild = true
-              else {
+              const md5 = await this.adb.apkMd5(d.serial, meta.package).catch(() => undefined)
+              if (md5 !== meta.md5 && this.installedBy.get(d.serial) !== meta.id) {
+                otherBuild = true
+                if (!this.installing.has(d.serial))
+                  this.log(`${d.serial}: ${md5 ? `outro build instalado (md5 ${md5.slice(0, 8)}…)` : "não consegui conferir o md5"} — reinstalando ${meta.versionName} (${meta.versionCode})`)
+              } else {
                 if (md5 && md5 !== meta.md5)
                   this.log(`${d.serial}: md5 do app instalado difere do enviado mesmo após instalar — seguindo pelo versionCode`)
                 this.apkChecked.set(d.serial, meta.id)
@@ -1619,7 +1624,7 @@ export class Runner {
               if (!recent) this.startInstall(d.serial, meta, isPhysical)
               const note = recent
                 ? failed.note
-                : `Instalando ${meta.versionName} (${meta.versionCode})${otherBuild ? " — havia outro build com o mesmo versionCode" : ""}`
+                : `Instalando ${meta.versionName} (${meta.versionCode})${otherBuild ? " — conferindo o build: o instalado não é o APK da fila" : ""}`
               next.set(d.serial, { ...base, state: "installing", appVersionCode: vc, note })
               return
             }

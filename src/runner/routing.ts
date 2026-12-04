@@ -28,7 +28,7 @@ export function routedAdb(local: Adb, remote: RemoteMachines): Adb {
     },
     async apkMd5(key, pkg) {
       const r = route(key)
-      return r.machineId ? undefined : local.apkMd5(key, pkg) // worker: só pelo versionCode (sem rota no agente)
+      return r.machineId ? clientOf(remote, r.machineId).apkMd5(r.serial, pkg) : local.apkMd5(key, pkg)
     },
     async install(key, apk, pkg, versionCode, opts) {
       const r = route(key)

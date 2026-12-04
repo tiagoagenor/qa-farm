@@ -39,6 +39,8 @@ export interface AgentClient {
   farmOpStatus(opId: string): Promise<{ state: "running" | "ok" | "failed"; code: number | null }>
   bootCompleted(serial: string): Promise<boolean>
   versionCode(serial: string, pkg: string): Promise<number | undefined>
+  /** md5 do base.apk instalado (undefined: app ausente ou agente antigo sem a rota) */
+  apkMd5(serial: string, pkg: string): Promise<string | undefined>
   ensureApk(apkPath: string): Promise<string>
   install(serial: string, apkMd5: string, pkg: string, versionCode: number, allowUninstall: boolean): Promise<{ ok: boolean; output: string }>
   focusedWindow(serial: string): Promise<string>
@@ -113,6 +115,8 @@ export function agentClient(baseUrl: string, token: string, timeoutMs = 3000): A
     farmOpStatus: async (opId) => FarmOpStatusSchema.parse(await json("GET", `/v1/farm/ops/${encodeURIComponent(opId)}`)),
     bootCompleted: async (s) => (await json<{ booted: boolean }>("GET", `${dev(s)}/boot-completed`, undefined, 15_000)).booted,
     versionCode: async (s, pkg) => (await json<{ versionCode: number | null }>("GET", `${dev(s)}/version?package=${encodeURIComponent(pkg)}`, undefined, 25_000)).versionCode ?? undefined,
+    apkMd5: async (s, pkg) =>
+      (await json<{ md5: string | null }>("GET", `${dev(s)}/apk-md5?package=${encodeURIComponent(pkg)}`, undefined, 70_000)).md5 ?? undefined,
     /** Envia o APK uma vez por worker (cache por md5; várias instalações simultâneas esperam o mesmo envio). */
     async ensureApk(apkPath) {
       const md5 = await fileMd5(apkPath)

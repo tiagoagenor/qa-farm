@@ -218,6 +218,12 @@ export async function startAgent(o: AgentOptions): Promise<{ server: http.Server
         if (!(await knownSerial(serial))) return send(404, { error: "celular desconhecido neste worker" })
         if (m === "GET" && c === "boot-completed") return send(200, { booted: await o.ad.adb.bootCompleted(serial) })
         if (m === "GET" && c === "version") return send(200, { versionCode: (await o.ad.adb.versionCode(serial, url.searchParams.get("package") ?? "")) ?? null })
+        if (m === "GET" && c === "apk-md5") {
+          // md5 do base.apk instalado: o mestre confere se é o mesmo build (mesmo versionCode pode ser outro APK)
+          const pkg = url.searchParams.get("package") ?? ""
+          if (!/^[A-Za-z][\w.]{0,200}$/.test(pkg)) return send(400, { error: "pacote inválido" })
+          return send(200, { md5: (await o.ad.adb.apkMd5(serial, pkg)) ?? null })
+        }
         if (m === "GET" && c === "focused-window") return send(200, { focus: await o.ad.adb.focusedWindow(serial) })
         if (m === "GET" && c === "screen") {
           const png = await o.ad.adb.screencap(serial)
