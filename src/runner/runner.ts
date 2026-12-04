@@ -33,6 +33,7 @@ import {
 } from "@/core/browserstack"
 import { InfraBreaker } from "@/core/infra-breaker"
 import { stepThrottle, throttleRoom, type ThrottleState } from "@/core/cpu-throttle"
+import { EmulatorProfilesSchema, type EmulatorProfile, profileLabel } from "@/core/emulator-profile"
 import { classifyGiat, type GiatJsonResult, giatEnv, parseEnvFile, PROJECT_ENVS } from "@/core/giat"
 import { evaluateHealth, type HealthResult, type HealthState } from "@/core/health"
 import { type HostSample, MetricsFileSchema, MetricsHistory } from "@/core/metrics"
@@ -173,6 +174,7 @@ export class Runner {
   private lastBrakeLog = 0
   private throttle: ThrottleState = { cap: null }
   private giatCatalog: Catalog | null = null
+  private emulatorProfiles: Record<string, EmulatorProfile> = {}
   private lastDeviceRefresh = 0
   private adbRaw = ""
   private catalog: Catalog | null = null
@@ -252,6 +254,7 @@ export class Runner {
     this.adb = routedAdb(ad.adb, this.remote)
     this.appium = routedAppium(ad.appium, this.remote)
     this.remote.onReboot = (id) => this.forgetMachine(id)
+    this.remote.profileOf = (id) => this.emulatorProfiles[id]
     this.remote.onOpDone = (id, op) => {
       const m = this.remote.get(id)
       if (m && op.kind === "startOne") this.maintenance.delete(globalIndex(m.slot, op.index))
@@ -349,6 +352,7 @@ export class Runner {
     this.physical = new Map(
       Object.entries((await readJson(this.p.physical, PhysicalStateSchema, { enabled: {} })).enabled),
     )
+    this.emulatorProfiles = (await readJson(this.p.emulatorProfiles, EmulatorProfilesSchema, { profiles: {} })).profiles
     this.disabledEmulators = new Set(
       (await readJson(this.p.emulatorsDisabled, EmulatorsDisabledSchema, { disabled: [] })).disabled,
     )
@@ -1092,6 +1096,29 @@ export class Runner {
         this.lastDesiredAttempt = Date.now()
         return { ok: true, message: `Ligando ${c.count} celular(es)` }
       }
+      case "set_emulator_profile": {
+        const id = c.machineId && c.machineId !== this.cfg.machineId ? c.machineId : this.cfg.machineId
+        const m = id === this.cfg.machineId ? null : this.remote.get(id)
+        if (id !== this.cfg.machineId && !m) return { ok: false, message: "Máquina não encontrada" }
+        const name = m?.name ?? this.cfg.machineId
+        if (c.restart && [...this.running.values()].some((r) => (r.machineId ?? this.cfg.machineId) === id && !r.cloud))
+          return { ok: false, message: `Há casos rodando em ${name}. Salve sem reiniciar ou aguarde terminarem.` }
+        this.emulatorProfiles = { ...this.emulatorProfiles, [id]: c.profile }
+        await writeJsonAtomic(this.p.emulatorProfiles, { profiles: this.emulatorProfiles })
+        const desc = profileLabel(c.profile)
+        if (!c.restart) return { ok: true, message: `${name}: ${desc} — vale para os emuladores ligados a partir de agora` }
+        if (m) {
+          const n = this.remote.desiredOf(m.id)
+          this.remote.queueOp(m.id, { kind: "stopAll" }, ...(n > 0 ? [{ kind: "start" as const, count: n }] : []))
+        } else {
+          this.farmOps = [{ kind: "stopAll" }, ...(this.desired > 0 ? [{ kind: "start" as const, count: this.desired }] : [])]
+          this.maintenance.clear()
+          await this.appium.stopAll()
+          this.appVersions.clear()
+          this.prepared.clear()
+        }
+        return { ok: true, message: `${name}: ${desc} — reiniciando os emuladores` }
+      }
       case "stop_all_devices": {
         if (c.machineId && c.machineId !== this.cfg.machineId) {
           const m = this.remote.get(c.machineId)
@@ -1627,7 +1654,10 @@ export class Runner {
 
   private processFarmOps(): void {
     if (this.farmBusy || this.farmOps.length === 0) return
-    const op = this.farmOps.shift()!
+    const queued = this.farmOps.shift()!
+    // perfil do servidor mestre (memória e tela) vale para todo emulador que ele liga
+    const profile = this.emulatorProfiles[this.cfg.machineId]
+    const op: FarmOp = profile && (queued.kind === "start" || queued.kind === "startOne") ? { ...queued, profile } : queued
     this.farmBusy = true
     this.farmJob = { command: describeOp(op), startedAt: new Date().toISOString() }
     this.log(`fazenda: ${describeOp(op)}`)

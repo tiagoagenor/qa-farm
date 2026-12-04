@@ -21,6 +21,8 @@ const FakeDeviceSchema = z.object({
   screen: z.enum(["on", "off"]).optional(),
   lockDisabled: z.boolean().optional(),
   installs: z.number().optional(), // quantas instalações o painel fez
+  /** perfil com que o emulador foi ligado (memória e tela) */
+  profile: z.object({ ramMb: z.number(), lcdWidth: z.number(), lcdHeight: z.number(), lcdDensity: z.number() }).optional(),
 })
 export type FakeDevice = z.infer<typeof FakeDeviceSchema>
 

@@ -4,12 +4,17 @@ import fsp from "node:fs/promises"
 import path from "node:path"
 
 import type { Config } from "@/core/config"
+import type { EmulatorProfile } from "@/core/emulator-profile"
 import { serialFromIndex } from "@/core/parsers/adb-devices"
 
 import { isAlive, sleep } from "./exec"
 import { readWorld, updateWorld } from "./fake-world"
 
-export type FarmOp = { kind: "start"; count: number } | { kind: "startOne"; index: number } | { kind: "stopOne"; index: number } | { kind: "stopAll" }
+export type FarmOp =
+  | { kind: "start"; count: number; profile?: EmulatorProfile }
+  | { kind: "startOne"; index: number; profile?: EmulatorProfile }
+  | { kind: "stopOne"; index: number }
+  | { kind: "stopAll" }
 
 export interface Farm {
   /** Executa uma operação e resolve quando termina (o runner faz uma por vez). */
@@ -42,11 +47,14 @@ export function realFarm(cfg: Config, timeoutMs = 20 * 60_000): Farm {
     async exec(op, logFile) {
       await fsp.mkdir(path.dirname(lock), { recursive: true })
       await fsp.mkdir(path.dirname(logFile), { recursive: true })
+      // perfil da máquina: memória pela opção -m; tela pelas variáveis LCD_* do script
+      const profile = op.kind === "start" || op.kind === "startOne" ? op.profile : undefined
+      const ram = profile ? ["-m", String(profile.ramMb)] : []
       const args =
         op.kind === "start"
-          ? [script, "start", "-n", String(op.count)]
+          ? [script, "start", "-n", String(op.count), ...ram]
           : op.kind === "startOne"
-            ? [script, "start", "--only", String(op.index)]
+            ? [script, "start", "--only", String(op.index), ...ram]
             : op.kind === "stopOne"
               ? [script, "stop", "--only", String(op.index)]
               : [down]
@@ -57,7 +65,14 @@ export function realFarm(cfg: Config, timeoutMs = 20 * 60_000): Farm {
       // para sempre e toda operação seguinte da fazenda fica bloqueada (bug real).
       const child = spawn("flock", ["-o", lock, "bash", ...args], {
         stdio: ["ignore", out, out],
-        env: { ...process.env, FARM_HOME: cfg.farmHome, ANDROID_SDK_ROOT: cfg.sdkRoot },
+        env: {
+          ...process.env,
+          FARM_HOME: cfg.farmHome,
+          ANDROID_SDK_ROOT: cfg.sdkRoot,
+          ...(profile
+            ? { LCD_WIDTH: String(profile.lcdWidth), LCD_HEIGHT: String(profile.lcdHeight), LCD_DENSITY: String(profile.lcdDensity) }
+            : {}),
+        },
         detached: true,
       })
       fs.closeSync(out)
@@ -109,11 +124,11 @@ export function realFarm(cfg: Config, timeoutMs = 20 * 60_000): Farm {
 export function fakeFarm(cfg: Config): Farm {
   const dir = cfg.dataDir
   let pidSeq = 300000
-  const add = (w: Awaited<ReturnType<typeof readWorld>>, index: number) => {
+  const add = (w: Awaited<ReturnType<typeof readWorld>>, index: number, profile?: EmulatorProfile) => {
     const serial = serialFromIndex(index)
     if (w.devices.some((d) => d.serial === serial)) return
     pidSeq += 1
-    w.devices.push({ serial, kind: "emulator", adbState: "device", bootAt: Date.now() + w.bootDelayMs, pid: pidSeq, installed: {} })
+    w.devices.push({ serial, kind: "emulator", adbState: "device", bootAt: Date.now() + w.bootDelayMs, pid: pidSeq, installed: {}, profile })
   }
   return {
     async exec(op, logFile) {
@@ -121,8 +136,8 @@ export function fakeFarm(cfg: Config): Farm {
       await fsp.appendFile(logFile, `\n=== ${new Date().toISOString()} [fake] ${describeOp(op)}\n`)
       await sleep(200)
       await updateWorld(dir, (w) => {
-        if (op.kind === "start") for (let i = 1; i <= op.count; i++) add(w, i)
-        if (op.kind === "startOne") add(w, op.index)
+        if (op.kind === "start") for (let i = 1; i <= op.count; i++) add(w, i, op.profile)
+        if (op.kind === "startOne") add(w, op.index, op.profile)
         if (op.kind === "stopOne") w.devices = w.devices.filter((d) => d.serial !== serialFromIndex(op.index))
         if (op.kind === "stopAll") w.devices = w.devices.filter((d) => d.kind !== "emulator")
       })

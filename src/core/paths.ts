@@ -27,6 +27,7 @@ export function dataPaths(dataDir: string) {
     desired: path.join(dataDir, "state", "desired.json"),
     physical: path.join(dataDir, "state", "physical.json"),
     emulatorsDisabled: path.join(dataDir, "state", "emulators-disabled.json"),
+    emulatorProfiles: path.join(dataDir, "state", "emulator-profiles.json"),
     metrics: path.join(dataDir, "state", "metrics.json"),
     settings: path.join(dataDir, "state", "settings.json"),
     browserstack: path.join(dataDir, "state", "browserstack.json"),

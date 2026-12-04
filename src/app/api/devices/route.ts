@@ -1,3 +1,6 @@
+import { EmulatorProfilesSchema } from "@/core/emulator-profile"
+import { readJson } from "@/core/store"
+import { ctx } from "@/server/web/context"
 import { devicesState } from "@/server/web/data"
 import { json, noStore } from "@/server/web/http"
 
@@ -5,5 +8,10 @@ export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 export async function GET() {
-  return json(await devicesState(), noStore)
+  const { cfg, p } = ctx()
+  const [state, profiles] = await Promise.all([
+    devicesState(),
+    readJson(p.emulatorProfiles, EmulatorProfilesSchema, { profiles: {} }),
+  ])
+  return json({ ...state, masterId: cfg.machineId, profiles: profiles.profiles }, noStore)
 }

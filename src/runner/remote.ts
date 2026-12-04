@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import type { EmulatorProfile } from "@/core/emulator-profile"
 import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import fsp from "node:fs/promises"
@@ -388,14 +389,18 @@ export class RemoteMachines {
       }
       return
     }
-    const op = r.ops.shift()
-    if (!op) return
+    const queued = r.ops.shift()
+    if (!queued) return
+    // perfil da máquina (memória e tela) vale para todo emulador que ela liga
+    const profile = this.profileOf(r.m.id)
+    const op = profile && (queued.kind === "start" || queued.kind === "startOne") ? { ...queued, profile } : queued
     const opId = randomUUID()
     r.currentOp = { opId, command: describeOp(op), startedAt: new Date().toISOString(), op }
     this.log(`${r.m.id}: fazenda: ${describeOp(op)}`)
     await r.client.farmOp(opId, op)
   }
   onOpDone: (machineId: string, op: FarmOp) => void = () => undefined
+  profileOf: (machineId: string) => EmulatorProfile | undefined = () => undefined
 
   farmJob(id: string): { command: string; startedAt: string } | undefined {
     const c = this.rt.get(id)?.currentOp

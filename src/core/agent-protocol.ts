@@ -1,5 +1,7 @@
 import { z } from "zod"
 
+import { EmulatorProfileSchema } from "./emulator-profile"
+
 import { HistoryPointSchema, HostSampleSchema } from "./metrics"
 
 // Protocolo mestre ↔ agente (worker). O mestre sempre inicia (pull); o agente só escuta em 127.0.0.1
@@ -9,8 +11,8 @@ export const AGENT_PROTOCOL = 1
 export const PROTOCOL_HEADER = "x-qafarm-protocol"
 
 export const FarmOpSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("start"), count: z.number().int().min(1).max(18) }),
-  z.object({ kind: z.literal("startOne"), index: z.number().int().min(1).max(99) }),
+  z.object({ kind: z.literal("start"), count: z.number().int().min(1).max(18), profile: EmulatorProfileSchema.optional() }),
+  z.object({ kind: z.literal("startOne"), index: z.number().int().min(1).max(99), profile: EmulatorProfileSchema.optional() }),
   z.object({ kind: z.literal("stopOne"), index: z.number().int().min(1).max(99) }),
   z.object({ kind: z.literal("stopAll") }),
 ])

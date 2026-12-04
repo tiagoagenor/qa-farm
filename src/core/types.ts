@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { EmulatorProfileSchema } from "./emulator-profile"
 import { ProjectSchema } from "./giat"
 import { BranchNameSchema } from "./project-git"
 
@@ -263,6 +264,14 @@ export const CommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("clear_queues") }),
   z.object({ type: z.literal("start_devices"), count: z.number().int().min(1).max(18), machineId: z.string().optional() }),
   z.object({ type: z.literal("stop_all_devices"), machineId: z.string().optional() }),
+  z.object({
+    type: z.literal("set_emulator_profile"),
+    /** ausente = servidor mestre */
+    machineId: z.string().optional(),
+    profile: EmulatorProfileSchema,
+    /** desliga e liga de novo os emuladores da máquina para o perfil valer já */
+    restart: z.boolean().optional(),
+  }),
   z.object({
     type: z.literal("add_machine"),
     id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,31}$/),

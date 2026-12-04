@@ -4,6 +4,7 @@ import { Camera, ChevronDown, MonitorPlay, MoreVertical, Power, RotateCw } from 
 import Link from "next/link"
 import { useState } from "react"
 
+import { DEFAULT_EMULATOR_PROFILE, type EmulatorProfile, profileLabel } from "@/core/emulator-profile"
 import type { Device } from "@/core/types"
 import { EmptyState, PageHeader } from "@/components/panel/page-header"
 import { StatusBadge } from "@/components/panel/status-badge"
@@ -34,9 +35,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { usePoll } from "@/hooks/use-poll"
 import { sendCommand } from "@/lib/client"
 import { DEVICE_STATE } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import { MACHINE_STATE, type MachineRow, type MachinesDto } from "@/components/machines/machine-admin"
 
 import { LiveScreenDialog, type ScreenInfo } from "./live-screen"
+import { EmulatorProfileDialog } from "./emulator-profile-dialog"
 import { ScreenDialog } from "./screen-dialog"
 
 interface DevicesDto {
@@ -46,6 +49,8 @@ interface DevicesDto {
   desired: number
   farmJob: { command: string; startedAt: string } | null
   activeAppId: string | null
+  masterId: string
+  profiles: Record<string, EmulatorProfile>
 }
 
 interface MachineGroup {
@@ -62,11 +67,15 @@ function MachineSection({
   busy,
   run,
   health,
+  profile,
+  onProfileSaved,
   children,
 }: {
   group: MachineGroup
   busy: boolean
   run: (cmd: Parameters<typeof sendCommand>[0]) => Promise<void>
+  profile?: EmulatorProfile
+  onProfileSaved: () => void
   health?: {
     sample: { memAvailableMb: number; cpuPct: number; temp: { packageC: number | null } } | null
     health: { level: "ok" | "warn" | "crit" }
@@ -95,8 +104,26 @@ function MachineSection({
             tone={health.health.level === "crit" ? "fail" : "warn"}
           />
         )}
+        {group.id !== "browserstack" && (
+          <span className="text-muted-foreground text-xs" data-testid="emulator-profile-label">
+            · {profileLabel(profile ?? DEFAULT_EMULATOR_PROFILE)}
+          </span>
+        )}
+        {group.id !== "browserstack" && (
+          <div className={cn("flex items-center gap-2", group.master && "ml-auto")}>
+            <EmulatorProfileDialog
+              machineId={group.master ? undefined : group.id}
+              name={group.name}
+              current={profile}
+              emulators={group.devices.filter((d) => d.kind === "emulator").length}
+              memAvailableMb={s?.memAvailableMb}
+              disabled={busy}
+              onSaved={onProfileSaved}
+            />
+          </div>
+        )}
         {!group.master && group.machine && (
-          <div className="ml-auto flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <Input
               type="number"
               min={1}
@@ -326,7 +353,7 @@ export function DeviceGrid() {
     <div>
       <PageHeader
         title="Celulares"
-        description={`${emulators.filter((d) => d.state === "ready").length} pronto(s), ${emulators.filter((d) => d.state === "busy").length} ocupado(s) de ${emulators.length} emulador(es)${data?.desired ? ` · alvo: ${data.desired}` : ""}${physicalOn ? ` · ${physicalOn} aparelho(s) físico(s) ativado(s)` : ""}. Cada emulador tem 2 GB de RAM.`}
+        description={`${emulators.filter((d) => d.state === "ready").length} pronto(s), ${emulators.filter((d) => d.state === "busy").length} ocupado(s) de ${emulators.length} emulador(es)${data?.desired ? ` · alvo: ${data.desired}` : ""}${physicalOn ? ` · ${physicalOn} aparelho(s) físico(s) ativado(s)` : ""}. Emuladores deste servidor: ${profileLabel(data?.profiles?.[data.masterId] ?? DEFAULT_EMULATOR_PROFILE)}.`}
         actions={
           <>
             <div className="flex items-center gap-2">
@@ -348,6 +375,17 @@ export function DeviceGrid() {
                 <Power /> Ligar
               </Button>
             </div>
+            {groups.length <= 1 && (
+              <EmulatorProfileDialog
+                name={data?.masterId ?? "este servidor"}
+                current={data?.profiles?.[data.masterId]}
+                emulators={emulators.filter((d) => !d.machineId).length}
+                memAvailableMb={metricsById.get(data?.masterId ?? "")?.sample?.memAvailableMb}
+                disabled={busy}
+                onSaved={() => void reload()}
+                size="default"
+              />
+            )}
             <Button variant="outline" disabled={busy} onClick={() => run({ type: "restart_appiums" })}>
               <RotateCw /> Reiniciar Appiums
             </Button>
@@ -399,7 +437,15 @@ export function DeviceGrid() {
           ) : (
             <div className="grid gap-8">
               {groups.map((g) => (
-                <MachineSection key={g.id} group={g} busy={busy} run={run} health={metricsById.get(g.id)}>
+                <MachineSection
+                  key={g.id}
+                  group={g}
+                  busy={busy}
+                  run={run}
+                  health={metricsById.get(g.id)}
+                  profile={data?.profiles?.[g.id]}
+                  onProfileSaved={() => void reload()}
+                >
                   {g.devices.length ? (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                       {g.devices.map(renderCard)}
