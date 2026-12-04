@@ -16,6 +16,7 @@ import { durationBetween, formatDateTime, formatDuration, ITEM_STATUS, runFileUr
 import { LiveButton } from "@/components/devices/live-button"
 
 import { MassaView } from "./massa-view"
+import { ScreenshotViewer } from "./screenshot-viewer"
 
 const MAX_CONSOLE = 400_000
 
@@ -222,22 +223,12 @@ export function ItemSheet({
                       </div>
                       {!!current.screenshots?.length && (
                         <div className="flex flex-wrap gap-2">
-                          {current.screenshots.map((s) => (
-                            <a
-                              key={s}
-                              href={runFileUrl(current.dir, s)}
-                              target="_blank"
-                              rel="noreferrer"
-                              title={s}
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={runFileUrl(current.dir, s)}
-                                alt={s}
-                                className="h-40 rounded border object-contain"
-                              />
-                            </a>
-                          ))}
+                          <ScreenshotViewer
+                            dir={current.dir}
+                            files={current.screenshots}
+                            title={item.name}
+                            thumbClassName="h-40 rounded border object-contain"
+                          />
                         </div>
                       )}
                       <div>

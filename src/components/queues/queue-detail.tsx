@@ -78,6 +78,7 @@ import { LiveButton } from "@/components/devices/live-button"
 import { LiveScreenDialog, type ScreenInfo } from "@/components/devices/live-screen"
 import { ScreenDialog } from "@/components/devices/screen-dialog"
 
+import { ScreenshotViewer } from "./screenshot-viewer"
 import { ItemSheet } from "./item-sheet"
 import { DeleteQueueButton, elapsedRange, ResultBar } from "./queue-list"
 import type { QueueDetailDto } from "./types"
@@ -278,16 +279,15 @@ function ItemRow({
     ),
     print: (
       <TableCell onClick={(e) => e.stopPropagation()}>
-        {shot ? (
-          <a href={runFileUrl(a.dir, shot)} target="_blank" rel="noreferrer">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={runFileUrl(a.dir, shot)}
-              alt="print"
-              className="h-10 w-6 rounded border object-cover"
-              loading="lazy"
-            />
-          </a>
+        {shot && a ? (
+          // o último print primeiro; o modal navega pelos outros da tentativa
+          <ScreenshotViewer
+            dir={a.dir}
+            files={[...(a.screenshots ?? [])].reverse()}
+            title={it.name}
+            limit={1}
+            thumbClassName="h-10 w-6 rounded border object-cover"
+          />
         ) : (
           <span className="text-muted-foreground text-xs">—</span>
         )}
