@@ -2106,7 +2106,7 @@ export class Runner {
   private async giatMockReverse(serial: string, machineId: string | undefined, consoleFile: string): Promise<void> {
     const port = this.cfg.gimockPort
     const note = (m: string) => fsp.appendFile(consoleFile, `[fazenda] ${m}\n`).catch(() => undefined)
-    if (!port) return void (await note("GI-Mock não configurado (QAFARM_GIMOCK_PORT): o app do MOCK não terá mocks"))
+    if (!port) return // sem GI-Mock local: o APK do MOCK usa o mock público
     const m = machineId ? this.remote.get(machineId) : undefined
     const host = m ? ["-H", "127.0.0.1", "-P", String(localPorts(m.slot).adb)] : []
     const r = await run(this.cfg.adbBin, [...host, "-s", serial, "reverse", `tcp:${this.cfg.gimockDevicePort}`, `tcp:${port}`], { timeoutMs: 20_000 })
