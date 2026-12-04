@@ -17,11 +17,15 @@ test("Celulares: desligar um celular só e ligar de novo pelo cartão", async ({
   await page.goto("/celulares")
   const card = page.locator('[data-testid="device-card"][data-serial="emulator-5556"]')
   await expect(card).toHaveAttribute("data-state", "ready", { timeout: 20_000 })
+  const badge = page.getByTestId("nav-badge-celulares")
+  await expect(badge).toHaveText(/^\d+\/\d+$/, { timeout: 10_000 })
+  const [active, all] = (await badge.innerText()).split("/").map(Number)
 
   // Act
   await card.getByRole("button", { name: /Ações de/ }).click()
   await page.getByTestId("device-stop-one").click()
   await expect(card.getByText("Desligado por você")).toBeVisible({ timeout: 20_000 })
+  await expect(badge).toHaveText(`${active - 1}/${all}`, { timeout: 10_000 }) // desligado conta no total, não nos ativos
   const other = await page.locator('[data-testid="device-card"][data-serial="emulator-5554"]').getAttribute("data-state")
   await card.getByTestId("device-start-one-card").click()
 

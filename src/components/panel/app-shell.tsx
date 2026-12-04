@@ -33,7 +33,7 @@ export interface Overview {
     catalogError: string | null
     farmJob: { command: string; startedAt: string } | null
   }
-  devices: { total: number; emulators: number; ready: number; busy: number; desired: number }
+  devices: { total: number; emulators: number; ready: number; busy: number; desired: number; active: number; all: number }
   activeQueues: number
   health?: "ok" | "warn" | "crit"
 }
@@ -45,7 +45,8 @@ const NAV = [
     href: "/celulares",
     label: "Celulares",
     icon: Smartphone,
-    badge: (o: Overview) => (o.devices.emulators ? `${o.devices.ready + o.devices.busy}/${o.devices.emulators}` : null),
+    // ativos (prontos ou rodando, com "Usar nos testes") / total de celulares (emuladores, físicos e BrowserStack)
+    badge: (o: Overview) => (o.devices.all ? `${o.devices.active}/${o.devices.all}` : null),
   },
   { href: "/maquinas", label: "Máquinas", icon: Server, badge: () => null },
   { href: "/apps", label: "Apps", icon: Package, badge: () => null },
@@ -126,7 +127,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           <span>{n.label}</span>
                         </Link>
                       </SidebarMenuButton>
-                      {badge !== null && <SidebarMenuBadge>{badge}</SidebarMenuBadge>}
+                      {badge !== null && (
+                        <SidebarMenuBadge
+                          title={n.href === "/celulares" ? "Celulares ativos (prontos ou rodando, com Usar nos testes) / total de celulares" : undefined}
+                          data-testid={`nav-badge-${n.href.slice(1)}`}
+                        >
+                          {badge}
+                        </SidebarMenuBadge>
+                      )}
                       {n.href === "/maquinas" && <HealthDot level={overview?.health} />}
                     </SidebarMenuItem>
                   )
