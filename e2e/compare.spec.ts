@@ -40,3 +40,25 @@ test("comparar duas filas: abre pela fila com a anterior sugerida, mostra novos,
   const csv = await page.request.get(`/api/queues/compare?a=${a}&b=${b}&format=csv`)
   expect((await csv.text()).includes("Removido;CT_CARTOES_02-Caso-PASS")).toBe(true)
 })
+
+test("escolher a fila no modal igual à tela Filas: busca, filtra e troca a fila B", async ({ page }) => {
+  // Arrange
+  const a = await finishedQueue(page, ["CT_LOGIN_01-Caso-PASS"], "modal-A")
+  const b1 = await finishedQueue(page, ["CT_LOGIN_01-Caso-PASS"], "modal-B1")
+  const b2 = await finishedQueue(page, ["CT_LOGIN_03-Caso-FAIL"], "modal-B2")
+  await page.goto(`/filas/comparar?a=${a}&b=${b1}`)
+
+  // Act
+  await page.getByTestId("compare-b").click()
+  const dialog = page.getByTestId("compare-b-dialog")
+  await expect(dialog.locator(`[data-testid="queue-picker-row"][data-id="${a}"]`)).toHaveAttribute("aria-disabled", "true")
+  await dialog.getByTestId("queue-picker-search").fill("modal-B2")
+  await expect(dialog.getByTestId("queue-picker-row")).toHaveCount(1)
+  await dialog.getByTestId("queue-picker-row").click()
+
+  // Assert
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`b=${b2}`))
+  await expect(page.getByTestId("compare-b")).toContainText("modal-B2")
+  await expect(page.getByTestId("kpi-novo")).toContainText("1")
+})

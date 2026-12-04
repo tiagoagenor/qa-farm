@@ -11,14 +11,14 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { CHANGE_LABEL, type ChangeKind, type CompareModel, type CompareRow, type CompareSide } from "@/core/compare"
 import { caseClassLabel, type CaseClass } from "@/core/report"
 import { usePoll } from "@/hooks/use-poll"
-import { formatDateTime, formatDuration, QUEUE_STATUS, type Tone } from "@/lib/format"
+import { formatDateTime, formatDuration, type Tone } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
+import { QueuePickerDialog } from "./queue-picker-dialog"
 import type { QueueSummaryDto } from "./types"
 
 const KIND_TONE: Record<ChangeKind, Tone> = {
@@ -47,9 +47,6 @@ type Filter = ChangeKind | "todos" | "mais_lento" | "mais_rapido"
 const pct = (x: number | null) => (x === null ? "—" : `${Math.round(x * 1000) / 10}%`.replace(".", ","))
 const shortFolder = (f: string) => f.replace(/^(scenarios|tests)\//, "")
 const signed = (sec: number) => `${sec > 0 ? "+" : sec < 0 ? "−" : ""}${formatDuration(Math.abs(sec))}`
-const queueLabel = (q: QueueSummaryDto) =>
-  `${q.name} · ${formatDateTime(q.createdAt)} · ${q.project === "giat" ? `GI-App-Test ${q.env.toUpperCase()}` : `Robot ${q.env}`}`
-
 /** Fila anterior do mesmo projeto (de preferência com o mesmo nome) — sugestão para o "antes". */
 function previousOf(b: QueueSummaryDto, all: QueueSummaryDto[]): QueueSummaryDto | undefined {
   const older = all.filter((q) => q.id !== b.id && q.createdAt < b.createdAt && (q.project ?? "robot") === (b.project ?? "robot"))
@@ -300,28 +297,15 @@ function QueuePicker({
   return (
     <div className="grid min-w-0 gap-1.5">
       <Label className="text-xs">{label}</Label>
-      <Select value={value || undefined} onValueChange={onChange}>
-        <SelectTrigger className="w-full min-w-0" data-testid={testId}>
-          <SelectValue placeholder="Escolha a fila">
-            {current && <span className="truncate">{queueLabel(current)}</span>}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {queues
-            .filter((q) => q.id !== exclude)
-            .map((q) => (
-              <SelectItem key={q.id} value={q.id}>
-                <span className="grid">
-                  <span>{q.name}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {formatDateTime(q.createdAt)} · {q.project === "giat" ? `GI-App-Test ${q.env.toUpperCase()}` : `Robot ${q.env}`} · {q.total} casos ·{" "}
-                    {QUEUE_STATUS[q.status].label}
-                  </span>
-                </span>
-              </SelectItem>
-            ))}
-        </SelectContent>
-      </Select>
+      <QueuePickerDialog
+        title={label === "Antes (A)" ? "Escolha a fila de antes (A)" : "Escolha a fila de depois (B)"}
+        value={value}
+        queues={queues}
+        exclude={exclude}
+        excludeLabel={label === "Antes (A)" ? "já é a fila B" : "já é a fila A"}
+        onChange={onChange}
+        testId={testId}
+      />
       {current && (
         <Link href={`/filas/${current.id}/relatorio`} className="text-muted-foreground truncate text-xs underline-offset-2 hover:underline">
           {current.id} · relatório
