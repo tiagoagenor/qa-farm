@@ -70,7 +70,7 @@ describe("BrowserStack como fonte de celulares", () => {
       q.items.map((i) => i.status).sort(),
       Object.values(bs.statuses).sort(),
       atts.every((a) => a.cloudUrl?.includes("/sessions/")),
-      /· MOCK · https?:\/\/.*browserstack.* · systemPort undefined · app bs:\/\/.* em Samsung Galaxy S22/.test(consoleLog),
+      /· MOCK · https?:\/\/.*browserstack.* · systemPort undefined · app bs:\/\/.* em Samsung Galaxy S22 · appium 2\.6\.0/.test(consoleLog),
     ]).toEqual([true, ["failed", "passed"], ["failed", "passed"], true, true])
   })
 

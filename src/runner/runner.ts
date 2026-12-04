@@ -2078,6 +2078,7 @@ export class Runner {
         GIAT_BS_OS: bs.QAFARM_BS_OS,
         GIAT_BS_BUILD: bs.QAFARM_BS_BUILD,
         GIAT_BS_SESSION: bs.QAFARM_BS_SESSION,
+        GIAT_BS_APPIUM_VERSION: this.cfg.bsAppiumVersion,
         GIAT_SESSION_FILE: path.join(dir, "session.json"),
       })
     }

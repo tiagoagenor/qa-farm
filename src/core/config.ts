@@ -61,6 +61,8 @@ export interface Config {
   gimockPort: number
   /** porta que o app do flavor de mock chama no celular (localhost:<porta>) */
   gimockDevicePort: number
+  /** versão do Appium pedida ao BrowserStack nos casos do GI-App-Test (o padrão de lá não tem mobile: terminateApp) */
+  bsAppiumVersion: string
 }
 
 function num(v: string | undefined, fallback: number): number {
@@ -116,5 +118,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     giatDir: env.QAFARM_GIAT_DIR ?? path.join(home, "www/QA_Automacao_TESTE"),
     gimockPort: num(env.QAFARM_GIMOCK_PORT, 0),
     gimockDevicePort: num(env.QAFARM_GIMOCK_DEVICE_PORT, 3000),
+    bsAppiumVersion: env.QAFARM_BS_APPIUM_VERSION ?? "2.6.0",
   }
 }
