@@ -14,6 +14,8 @@ test("fechar o app e usar a mesma conta em vários celulares vêm ligados; fecha
   await page.getByTestId("catalog-search").fill("CT_LOGIN_01-Caso-PASS")
   await page.getByTestId("select-visible").click()
   await page.getByTestId("open-create-queue").click()
+  await expect(page.getByTestId("queue-advanced-summary")).toContainText("fecha o app")
+  await page.getByTestId("queue-advanced").click()
   const toggle = page.getByTestId("queue-close-app")
   await expect(toggle).toHaveAttribute("data-state", "checked")
   await expect(page.getByTestId("queue-same-account")).toHaveAttribute("data-state", "checked")

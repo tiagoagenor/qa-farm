@@ -30,6 +30,22 @@ setTimeout(() => {
   const fail = rel.includes("FAIL")
   const infra = rel.includes("INFRA")
   const result = { rel, name: rel, ok: !fail && !infra, infra, error: fail ? "Elemento 'Entrar' não apareceu" : infra ? "Appium não respondeu" : undefined, leak }
+  // passo a passo: 3 passos; com GIAT_SHOTS=all, print das ações (e do passo que falhou) em GIAT_STEPS_DIR
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64")
+  const steps = [
+    { id: 1, method: "tap", file: rel, line: 5, source: "await app.tap(app.byText('Entrar'))", ok: true, ms: 120 },
+    { id: 2, method: "getText", file: rel, line: 6, source: "await app.getText(app.byId('saldo'))", ok: true, ms: 40 },
+    { id: 3, method: "expectVisible", file: rel, line: 7, source: "await app.expectVisible(app.byText('Início'))", ok: !fail, ms: 900, ...(fail ? { error: result.error } : {}) },
+  ]
+  if (process.env.GIAT_SHOTS === "all" && process.env.GIAT_STEPS_DIR) {
+    fs.mkdirSync(process.env.GIAT_STEPS_DIR, { recursive: true })
+    for (const st of steps) {
+      if (st.method === "getText" && st.ok) continue
+      st.shot = path.join(process.env.GIAT_STEPS_DIR, `${String(st.id).padStart(4, "0")}.png`)
+      fs.writeFileSync(st.shot, PNG)
+    }
+  }
+  result.steps = steps.map(({ id, ...st }) => st)
   if (json) fs.writeFileSync(json, JSON.stringify({ passed: result.ok ? 1 : 0, failed: result.ok ? 0 : 1, results: [result] }))
   console.log(result.ok ? "✓ passou" : `✗ ${result.error}`)
   process.exit(result.ok ? 0 : infra ? 3 : 1)

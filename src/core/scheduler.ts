@@ -1,3 +1,4 @@
+import { waitsForStable } from "./queue-logic"
 import type { Item, Queue } from "./types"
 
 export interface FreeDevice {
@@ -7,6 +8,8 @@ export interface FreeDevice {
   machineId?: string
   /** ausente = android; ios = vaga de iPhone do BrowserStack */
   platform?: "android" | "ios"
+  /** ausente = emulador */
+  kind?: "emulator" | "physical" | "cloud"
 }
 
 export interface RunningItem {
@@ -44,7 +47,14 @@ function pendingByAccount(items: Item[]): Map<string, number> {
  *   celular livre (cada caso faz o próprio login) — nenhum celular fica parado;
  * - nova tentativa prefere um celular de OUTRA máquina e, depois, um celular onde o item ainda não rodou.
  */
-export function schedule(queues: Queue[], freeDevices: FreeDevice[], running: RunningItem[]): Assignment[] {
+export function schedule(
+  queues: Queue[],
+  freeDevices: FreeDevice[],
+  running: RunningItem[],
+  now: number = Date.now(),
+  /** há celular físico/BrowserStack em uso na fazenda (ligado e ativado)? Sem nenhum, a repetição não espera */
+  stableExists = true,
+): Assignment[] {
   const locked = new Set(running.flatMap((r) => r.accounts))
   const free = [...freeDevices]
   const out: Assignment[] = []
@@ -53,40 +63,50 @@ export function schedule(queues: Queue[], freeDevices: FreeDevice[], running: Ru
     .filter((q) => q.status === "running")
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
 
-  for (const q of ordered) {
-    if (free.length === 0) break
+  /** celulares onde o item pode rodar agora */
+  const eligibleFor = (q: Queue, it: Item) => {
     // GI-App-Test roda em todos: mestre, workers (Appium pelo túnel) e BrowserStack (sessão na nuvem).
     // Fila de iPhone (.ipa) só nas vagas de iPhone; fila Android nunca nelas; fila "Android + iPhone" no próximo
     // celular livre de qualquer um (ou, com cada caso nas duas, o item já diz a plataforma).
     const qp = q.platform ?? "android"
-    const okFor = (it: Item) => {
-      const want = it.platform ?? (qp === "both" ? null : qp)
-      return (d: FreeDevice) => want === null || (d.platform ?? "android") === want
-    }
-    const shared = q.options.allowSameAccount === true
-    const pending = pendingByAccount(q.items)
-    const candidates = q.items
-      .map((it, pos) => ({ it, pos, weight: shared ? 0 : Math.max(0, ...it.accounts.map((a) => pending.get(a) ?? 0)) }))
-      .filter(({ it }) => it.status === "queued")
-      .sort((a, b) => b.weight - a.weight || a.pos - b.pos)
+    const want = it.platform ?? (qp === "both" ? null : qp)
+    const stable = stableExists && waitsForStable(q, it, now)
+    return (d: FreeDevice) =>
+      (want === null || (d.platform ?? "android") === want) &&
+      (!it.pinSerial || d.serial === it.pinSerial) && // "Rodar em…": só naquele celular
+      (!stable || d.kind === "physical" || d.kind === "cloud") // repetição: celular físico ou BrowserStack
+  }
+  /** passada 1: casos presos a um celular e repetições esperando aparelho estável (não perdem a vez para as
+   *  1ªs tentativas de filas mais antigas); passada 2: o resto */
+  const special = (q: Queue, it: Item) => !!it.pinSerial || (stableExists && waitsForStable(q, it, now))
 
-    for (const { it } of candidates) {
+  for (const pass of [1, 2] as const) {
+    for (const q of ordered) {
       if (free.length === 0) break
-      const eligible = okFor(it)
-      if (!free.some(eligible)) continue
-      if (!shared && it.accounts.some((a) => locked.has(a))) continue
+      const shared = q.options.allowSameAccount === true
+      const pending = pendingByAccount(q.items)
+      const candidates = q.items
+        .map((it, pos) => ({ it, pos, weight: shared ? 0 : Math.max(0, ...it.accounts.map((a) => pending.get(a) ?? 0)) }))
+        .filter(({ it }) => it.status === "queued" && special(q, it) === (pass === 1))
+        .sort((a, b) => b.weight - a.weight || a.pos - b.pos)
 
-      const used = new Set(it.attempts.map((a) => a.serial))
-      const usedMachines = new Set(it.attempts.map((a) => a.machineId ?? ""))
-      const otherMachine = it.attempts.length
-        ? free.findIndex((d) => eligible(d) && !usedMachines.has(d.machineId ?? ""))
-        : -1
-      const unused = free.findIndex((d) => eligible(d) && !used.has(d.serial))
-      const idx = otherMachine >= 0 ? otherMachine : unused >= 0 ? unused : free.findIndex(eligible)
-      if (idx < 0) break
-      const [dev] = free.splice(idx, 1)
-      for (const a of it.accounts) locked.add(a)
-      out.push({ queueId: q.id, itemId: it.id, serial: dev.serial })
+      for (const { it } of candidates) {
+        if (free.length === 0) break
+        const eligible = eligibleFor(q, it)
+        if (!free.some(eligible)) continue
+        if (!shared && it.accounts.some((a) => locked.has(a))) continue
+
+        const used = new Set(it.attempts.map((a) => a.serial))
+        const usedMachines = new Set(it.attempts.map((a) => a.machineId ?? ""))
+        const otherMachine = it.attempts.length
+          ? free.findIndex((d) => eligible(d) && !usedMachines.has(d.machineId ?? ""))
+          : -1
+        const unused = free.findIndex((d) => eligible(d) && !used.has(d.serial))
+        const idx = otherMachine >= 0 ? otherMachine : unused >= 0 ? unused : free.findIndex(eligible)
+        const [dev] = free.splice(idx, 1)
+        for (const a of it.accounts) locked.add(a)
+        out.push({ queueId: q.id, itemId: it.id, serial: dev.serial })
+      }
     }
   }
   return out

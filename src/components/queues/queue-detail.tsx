@@ -20,6 +20,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { ResizableHead } from "@/components/panel/resizable-head"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -44,15 +45,17 @@ import {
   durationBetween,
   formatDateTime,
   formatDuration,
+  DEVICE_KIND_LABEL,
   formatFactor,
   ITEM_STATUS,
+  itemBadge,
   QUEUE_STATUS,
   RETRY_OPTIONS,
   runFileUrl,
   WAIT_FACTORS,
 } from "@/lib/format"
 import { massaLabel } from "@/core/massa"
-import { queueElapsedSec, RETRYABLE_ITEM_STATUSES } from "@/core/queue-logic"
+import { queueElapsedSec, RETRYABLE_ITEM_STATUSES, waitsForStable } from "@/core/queue-logic"
 import { allGroupKeys, buildTreeRows, type TreeRow } from "@/lib/catalog-tree"
 import { type ColumnDef, visibleColumns } from "@/lib/table-columns"
 import { type GroupStats, groupStats, type QueueTreeEntry, queueTreeEntries } from "@/lib/queue-tree"
@@ -174,8 +177,10 @@ function ItemRow({
   onLive,
   onScreen,
   giat = false,
+  queue,
 }: {
   giat?: boolean
+  queue?: Queue
   it: Item
   now: number
   busy: boolean
@@ -193,8 +198,8 @@ function ItemRow({
   const cells: Record<ItemColumnKey, React.ReactNode> = {
     num: <TableCell className="text-muted-foreground tabular-nums">{Number(it.id.slice(1))}</TableCell>,
     status: (
-      <TableCell>
-        <StatusBadge {...ITEM_STATUS[it.status]} />
+      <TableCell data-testid="item-status">
+        <StatusBadge {...itemBadge(it, { waitingStable: !!queue && waitsForStable(queue, it, now) })} />
       </TableCell>
     ),
     caso: (
@@ -217,6 +222,11 @@ function ItemRow({
                 : a.serial
               : "—"}
           </span>
+          {a?.deviceKind && a.deviceKind !== "emulator" && it.attempts.length > 1 && (
+            <Badge variant="outline" className="h-4 px-1 font-sans text-[10px]" data-testid="item-retry-target">
+              {DEVICE_KIND_LABEL[a.deviceKind]}
+            </Badge>
+          )}
           {a && it.status === "running" && a.status === "running" && (
             <LiveButton serial={a.serial} liveOn={liveOn} onLive={onLive} onScreen={onScreen} size="xs" />
           )}
@@ -469,6 +479,7 @@ export function QueueDetail({ id }: { id: string }) {
     onRetry: (itemId: string) => run({ type: "retry_item", queueId: q.id, itemId }),
     cols: colKeys,
     giat: q.project === "giat",
+    queue: q,
   }
 
   return (
@@ -484,7 +495,7 @@ export function QueueDetail({ id }: { id: string }) {
             {q.name} <StatusBadge {...QUEUE_STATUS[q.status]} />
           </span>
         }
-        description={`${q.project === "giat" ? "GI-App-Test · " : ""}${q.platform === "ios" ? "iPhone (BrowserStack) · " : q.platform === "both" ? `Android + iPhone (${q.spread === "each" ? "cada caso nos dois" : "próximo celular livre"}) · ` : ""}Criada ${formatDateTime(q.createdAt)} · ambiente ${q.project === "giat" ? q.env.toUpperCase() : q.env} · timeout ${formatDuration(q.options.timeoutSec)} · ${q.options.retries} tentativa(s) extra(s) · ${q.project === "giat" ? "" : `esperas ${formatFactor(q.options.waitFactor)} · `}${q.options.closeAppAfter === false ? "app fica aberto ao fim do caso" : "fecha o app ao fim de cada caso"}${q.project === "giat" ? "" : ` · ${q.options.allowSameAccount ? "mesma conta em vários celulares" : "uma conta por vez"}`}`}
+        description={`${q.project === "giat" ? "GI-App-Test · " : ""}${q.platform === "ios" ? "iPhone (BrowserStack) · " : q.platform === "both" ? `Android + iPhone (${q.spread === "each" ? "cada caso nos dois" : "próximo celular livre"}) · ` : ""}Criada ${formatDateTime(q.createdAt)} · ambiente ${q.project === "giat" ? q.env.toUpperCase() : q.env} · timeout ${formatDuration(q.options.timeoutSec)} · ${q.options.retries} tentativa(s) extra(s) · ${q.project === "giat" ? "" : `esperas ${formatFactor(q.options.waitFactor)} · `}${q.options.closeAppAfter === false ? "app fica aberto ao fim do caso" : "fecha o app ao fim de cada caso"}${q.project === "giat" ? "" : ` · ${q.options.allowSameAccount ? "mesma conta em vários celulares" : "uma conta por vez"}`}${q.options.retryOnStable ? " · falhas repetidas em físico/BrowserStack" : ""}${q.options.shots === "all" ? " · prints de todos os passos" : ""}${q.items[0]?.pinSerial ? ` · Preso ao celular ${q.items[0].pinSerial}` : ""}`}
         actions={
           <>
             <Button variant="outline" asChild>

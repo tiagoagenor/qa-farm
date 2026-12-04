@@ -277,3 +277,62 @@ describe("schedule · Android + iPhone", () => {
     ])
   })
 })
+
+describe("schedule · repetir em aparelho estável e celular escolhido", () => {
+  const NOW = Date.parse("2026-12-04T12:00:00.000Z")
+  const phys = { serial: "R5FAKE01", index: 20, kind: "physical" as const }
+  const emu = { ...device("emulator-5554"), kind: "emulator" as const }
+  const retry = (id: string, until: string) =>
+    item(id, [], { failRetries: 1, stableUntil: until, attempts: [attempt({ serial: "emulator-5556", status: "failed" })] })
+
+  it("repetição dentro do prazo só vai para físico/BrowserStack; sem um livre, espera", () => {
+    // Arrange
+    const q = queue([retry("R", "2026-12-04T12:05:00.000Z")], { options: { timeoutSec: 60, retries: 1, retryOnStable: true } })
+
+    // Act
+    const onlyEmu = schedule([q], [emu], [], NOW)
+    const withPhys = schedule([q], [emu, phys], [], NOW)
+
+    // Assert
+    expect([onlyEmu, withPhys.map((a) => a.serial)]).toEqual([[], ["R5FAKE01"]])
+  })
+
+  it("prazo vencido: a repetição aceita qualquer celular (a fila não trava)", () => {
+    // Arrange
+    const q = queue([retry("R", "2026-12-04T11:59:00.000Z")], { options: { timeoutSec: 60, retries: 1, retryOnStable: true } })
+
+    // Act
+    const out = schedule([q], [emu], [], NOW)
+
+    // Assert
+    expect(out.map((a) => a.serial)).toEqual(["emulator-5554"])
+  })
+
+  it("repetição de fila nova pega o físico antes da 1ª tentativa de uma fila mais antiga", () => {
+    // Arrange
+    const older = queue([item("A1")], { createdAt: "2026-12-04T10:00:00.000Z" })
+    const newer = queue([retry("R", "2026-12-04T12:05:00.000Z")], {
+      createdAt: "2026-12-04T11:00:00.000Z",
+      options: { timeoutSec: 60, retries: 1, retryOnStable: true },
+    })
+
+    // Act
+    const out = schedule([older, newer], [phys, emu], [], NOW)
+
+    // Assert
+    expect(out.map((a) => `${a.itemId}→${a.serial}`).sort()).toEqual(["A1→emulator-5554", "R→R5FAKE01"])
+  })
+
+  it("caso preso a um celular só vai para ele e tem prioridade sobre filas mais antigas", () => {
+    // Arrange
+    const older = queue([item("A1"), item("A2")], { createdAt: "2026-12-04T10:00:00.000Z" })
+    const pinned = queue([item("P", [], { pinSerial: "R5FAKE01" })], { createdAt: "2026-12-04T11:00:00.000Z" })
+
+    // Act
+    const busy = schedule([pinned], [emu], [], NOW)
+    const out = schedule([older, pinned], [phys, emu], [], NOW)
+
+    // Assert
+    expect([busy, out.map((a) => `${a.itemId}→${a.serial}`).sort()]).toEqual([[], ["A1→emulator-5554", "P→R5FAKE01"]])
+  })
+})

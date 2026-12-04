@@ -112,6 +112,8 @@ export const AttemptSchema = z.object({
   massa: z.array(MassaEntrySchema).optional(),
   /** link da sessão no BrowserStack (vídeo e logs) */
   cloudUrl: z.string().optional(),
+  /** tipo do celular quando o caso rodou */
+  deviceKind: z.enum(["emulator", "physical", "cloud"]).optional(),
 })
 export type Attempt = z.infer<typeof AttemptSchema>
 
@@ -128,6 +130,10 @@ export const ItemSchema = z.object({
   attempts: z.array(AttemptSchema),
   /** fila "Android + iPhone" com cada caso nas duas plataformas: este item só roda nela */
   platform: PlatformSchema.optional(),
+  /** repetição esperando celular físico/BrowserStack até este horário (ISO); depois, qualquer celular */
+  stableUntil: z.string().optional(),
+  /** "Rodar em…": o caso só roda neste celular (serial da tela) */
+  pinSerial: z.string().optional(),
 })
 export type Item = z.infer<typeof ItemSchema>
 
@@ -144,6 +150,11 @@ export const QueueOptionsSchema = z.object({
   allowSameAccount: z.boolean().optional(),
   /** multiplica as esperas do projeto (TIMEOUT_*) — emulador é mais lento que aparelho físico; ausente = 1 */
   waitFactor: z.number().min(1).max(5).optional(),
+  /** falhou (failed/timeout) → a nova tentativa vai para celular físico ou BrowserStack (até STABLE_WAIT_MS;
+   *  depois, qualquer celular). Ausente = desligado (filas antigas) */
+  retryOnStable: z.boolean().optional(),
+  /** prints: errors = só nas falhas (padrão, ausente) · all = depois de cada passo */
+  shots: z.enum(["errors", "all"]).optional(),
 })
 export type QueueOptions = z.infer<typeof QueueOptionsSchema>
 
@@ -276,6 +287,10 @@ export const CreateQueueInputSchema = z.object({
   closeAppAfter: z.boolean().optional(), // ausente = true
   allowSameAccount: z.boolean().optional(), // ausente = false (trava por conta)
   waitFactor: z.number().min(1).max(5).optional(), // ausente = 1
+  retryOnStable: z.boolean().optional(), // ausente = desligado
+  shots: z.enum(["errors", "all"]).optional(), // ausente = só nas falhas
+  /** "Rodar em…": todos os casos só rodam neste celular */
+  pinSerial: z.string().min(1).max(100).optional(),
   testIds: z.array(z.string()).min(1).max(5000),
 })
 export type CreateQueueInput = z.infer<typeof CreateQueueInputSchema>

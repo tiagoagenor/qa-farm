@@ -1,7 +1,7 @@
 "use client"
 
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { AlertTriangle, ArrowLeftRight, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FileCode2, Folder, FolderOpen, ListPlus, RefreshCw, X } from "lucide-react"
+import { AlertTriangle, ArrowLeftRight, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FileCode2, Folder, FolderOpen, ListPlus, RefreshCw, Smartphone, X } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
 
@@ -24,6 +24,7 @@ import { sendCommand } from "@/lib/client"
 import { formatDuration } from "@/lib/format"
 
 import { CreateQueueDialog } from "./create-queue-dialog"
+import { RunOnDialog } from "./run-on-dialog"
 
 interface CatalogResponse {
   status: string
@@ -49,6 +50,7 @@ export function TestCatalog({ project = "robot" }: { project?: Project }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [dialog, setDialog] = useState(false)
   const [sheet, setSheet] = useState(false)
+  const [runOn, setRunOn] = useState<CatalogEntry[] | null>(null)
   const parentRef = useRef<HTMLDivElement>(null)
 
   // seleção sobrevive a recarregar a página (conveniência local)
@@ -199,7 +201,7 @@ export function TestCatalog({ project = "robot" }: { project?: Project }) {
         <EmptyState title="Nenhum caso no catálogo">Aguarde a geração ou clique em Atualizar catálogo.</EmptyState>
       ) : (
         <div className="rounded-md border">
-          <div className="bg-muted/50 text-muted-foreground grid grid-cols-[40px_minmax(0,3fr)_minmax(0,1.4fr)_minmax(0,1fr)] items-center gap-2 border-b px-3 py-2 text-xs font-medium">
+          <div className="bg-muted/50 text-muted-foreground grid grid-cols-[40px_minmax(0,3fr)_minmax(0,1.4fr)_minmax(0,1fr)_32px] items-center gap-2 border-b px-3 py-2 text-xs font-medium">
             <Checkbox
               checked={allVisibleSelected ? true : visible.some((e) => selected.has(e.id)) ? "indeterminate" : false}
               onCheckedChange={selectVisible}
@@ -261,7 +263,7 @@ export function TestCatalog({ project = "robot" }: { project?: Project }) {
                 return (
                   <div
                     key={r.key}
-                    className={`hover:bg-muted/40 absolute inset-x-0 grid cursor-pointer grid-cols-[40px_minmax(0,3fr)_minmax(0,1.4fr)_minmax(0,1fr)] items-center gap-2 border-b px-3 text-sm ${checked ? "bg-primary/5" : ""}`}
+                    className={`hover:bg-muted/40 absolute inset-x-0 grid cursor-pointer grid-cols-[40px_minmax(0,3fr)_minmax(0,1.4fr)_minmax(0,1fr)_32px] items-center gap-2 border-b px-3 text-sm ${checked ? "bg-primary/5" : ""}`}
                     style={style}
                     onClick={(ev) => {
                       setSelected(toggleRange(selected, testRows, lastIndex, ti, ev.shiftKey))
@@ -293,6 +295,24 @@ export function TestCatalog({ project = "robot" }: { project?: Project }) {
                         </Tooltip>
                       )}
                     </span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7"
+                          aria-label={`Rodar ${e.name} em um celular`}
+                          data-testid="catalog-row-run-on"
+                          onClick={(ev) => {
+                            ev.stopPropagation()
+                            setRunOn([e])
+                          }}
+                        >
+                          <Smartphone />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Rodar em um celular escolhido…</TooltipContent>
+                    </Tooltip>
                   </div>
                 )
               })}
@@ -318,6 +338,14 @@ export function TestCatalog({ project = "robot" }: { project?: Project }) {
             </Button>
             <Button variant="ghost" disabled={!selectedValid.length} onClick={() => setSelected(new Set())}>
               Limpar
+            </Button>
+            <Button
+              variant="outline"
+              disabled={!selectedValid.length}
+              onClick={() => setRunOn(selectedEntries)}
+              data-testid="open-run-on"
+            >
+              <Smartphone /> Rodar em…
             </Button>
             <Button disabled={!selectedValid.length} onClick={() => setDialog(true)} data-testid="open-create-queue">
               <ListPlus /> Criar fila
@@ -356,6 +384,12 @@ export function TestCatalog({ project = "robot" }: { project?: Project }) {
         </SheetContent>
       </Sheet>
 
+      <RunOnDialog
+        open={runOn !== null}
+        onOpenChange={(o) => !o && setRunOn(null)}
+        entries={runOn ?? []}
+        project={project}
+      />
       <CreateQueueDialog open={dialog} onOpenChange={setDialog} entries={selectedEntries} project={project} onCreated={() => setSelected(new Set())} />
     </div>
   )

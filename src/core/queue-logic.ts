@@ -64,9 +64,18 @@ export function buildQueue(
         failRetries: 0,
         attempts: [],
         ...(platform ? { platform } : {}),
+        ...(input.pinSerial ? { pinSerial: input.pinSerial } : {}),
       })
   }
-  const options: QueueOptions = { timeoutSec: input.timeoutSec, retries: input.retries, closeAppAfter: input.closeAppAfter ?? true, allowSameAccount: input.allowSameAccount ?? false, waitFactor: input.waitFactor ?? 1 }
+  const options: QueueOptions = {
+    timeoutSec: input.timeoutSec,
+    retries: input.retries,
+    closeAppAfter: input.closeAppAfter ?? true,
+    allowSameAccount: input.allowSameAccount ?? false,
+    waitFactor: input.waitFactor ?? 1,
+    ...(input.retryOnStable ? { retryOnStable: true } : {}),
+    ...(input.shots && input.shots !== "errors" ? { shots: input.shots } : {}),
+  }
   return {
     queue: {
       id,
@@ -111,6 +120,22 @@ export function nextItemStatus(
   }
 }
 
+/** Quanto a repetição espera por um celular físico/BrowserStack antes de aceitar qualquer celular. */
+export const STABLE_WAIT_MS = 10 * 60_000
+export const stableDeadline = (from: Date) => new Date(from.getTime() + STABLE_WAIT_MS).toISOString()
+
+/** A repetição deste caso ainda só aceita celular físico/BrowserStack? */
+export function waitsForStable(q: Queue, it: Item, now: number): boolean {
+  return (
+    q.options.retryOnStable === true &&
+    !it.pinSerial &&
+    it.status === "queued" &&
+    it.failRetries > 0 &&
+    !!it.stableUntil &&
+    Date.parse(it.stableUntil) > now
+  )
+}
+
 /** Aplica o resultado de uma tentativa ao item (imutável). */
 export function applyResult(queue: Queue, itemIdValue: string, n: number, res: RunResult, endedAt: Date): Queue {
   const items = queue.items.map((it) => {
@@ -134,7 +159,9 @@ export function applyResult(queue: Queue, itemIdValue: string, n: number, res: R
       queue.status === "canceled"
         ? { status: "canceled" as const, infraRequeues: it.infraRequeues, failRetries: it.failRetries }
         : nextItemStatus(it, res.status, queue.options.retries)
-    return { ...it, ...next, attempts }
+    // falhou e volta para a fila: a repetição espera um celular físico/BrowserStack (até o prazo)
+    const repeat = queue.options.retryOnStable && next.status === "queued" && next.failRetries > it.failRetries
+    return { ...it, ...next, attempts, ...(repeat ? { stableUntil: stableDeadline(endedAt) } : {}) }
   })
   return finalizeIfDone({ ...queue, items }, endedAt)
 }
@@ -339,7 +366,12 @@ export function setQueueRetries(queue: Queue, retries: number): { queue: Queue; 
     const last = it.attempts[it.attempts.length - 1]
     if (canReopen && (it.status === "failed" || it.status === "timeout") && it.failRetries < retries) {
       reopened++
-      return { ...it, status: "queued" as const, failRetries: it.failRetries + 1 }
+      return {
+        ...it,
+        status: "queued" as const,
+        failRetries: it.failRetries + 1,
+        ...(queue.options.retryOnStable ? { stableUntil: stableDeadline(new Date()) } : {}),
+      }
     }
     if (it.status === "queued" && it.failRetries > retries && last && (last.status === "failed" || last.status === "timeout")) {
       reverted++

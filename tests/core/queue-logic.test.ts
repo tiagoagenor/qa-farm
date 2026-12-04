@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   applyResult,
+  waitsForStable,
   buildQueue,
   cancelQueue,
   failedTestIds,
@@ -368,5 +369,41 @@ describe("setQueueRetries", () => {
 
     // Assert
     expect([r.reopened, r.queue.status, r.queue.items[0].status, r.queue.options.retries]).toEqual([0, "canceled", "failed", 3])
+  })
+})
+
+describe("repetir em aparelho estável (retryOnStable)", () => {
+  it("falha com repetição marca o prazo de 10 min; sem a opção não marca", () => {
+    // Arrange
+    const at = new Date("2026-12-04T12:00:00.000Z")
+    const mk = (retryOnStable?: boolean) =>
+      queue([item("A", [], { status: "running", attempts: [attempt({ n: 1 })] })], {
+        options: { timeoutSec: 60, retries: 1, ...(retryOnStable ? { retryOnStable } : {}) },
+      })
+
+    // Act
+    const on = applyResult(mk(true), "A", 1, { status: "failed", screenshots: [] } as never, at).items[0]
+    const off = applyResult(mk(), "A", 1, { status: "failed", screenshots: [] } as never, at).items[0]
+
+    // Assert
+    expect([on.status, on.stableUntil, off.status, off.stableUntil]).toEqual(["queued", "2026-12-04T12:10:00.000Z", "queued", undefined])
+  })
+
+  it("waitsForStable: só na repetição, dentro do prazo e sem celular escolhido", () => {
+    // Arrange
+    const q = queue([], { options: { timeoutSec: 60, retries: 1, retryOnStable: true } })
+    const now = Date.parse("2026-12-04T12:00:00.000Z")
+    const base = { status: "queued" as const, failRetries: 1, stableUntil: "2026-12-04T12:05:00.000Z" }
+
+    // Act
+    const r = [
+      waitsForStable(q, item("A", [], base), now),
+      waitsForStable(q, item("B", [], { ...base, failRetries: 0 }), now),
+      waitsForStable(q, item("C", [], { ...base, stableUntil: "2026-12-04T11:00:00.000Z" }), now),
+      waitsForStable(q, item("D", [], { ...base, pinSerial: "X" }), now),
+    ]
+
+    // Assert
+    expect(r).toEqual([true, false, false, false])
   })
 })

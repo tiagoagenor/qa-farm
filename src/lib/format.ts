@@ -13,6 +13,21 @@ export const ITEM_STATUS: Record<ItemStatus, { label: string; tone: Tone }> = {
   canceled: { label: "Cancelado", tone: "muted" },
 }
 
+/** Rótulo do caso considerando a repetição em aparelho estável e o celular escolhido. */
+export function itemBadge(
+  it: { status: ItemStatus; attempts: Array<{ status: string }>; pinSerial?: string },
+  opts: { waitingStable?: boolean } = {},
+): { label: string; tone: Tone } {
+  if (it.status === "queued" && opts.waitingStable) return { label: "Aguardando físico/BrowserStack", tone: "info" }
+  if (it.status === "queued" && it.pinSerial && it.attempts.length === 0) return { label: "Aguardando o celular", tone: "muted" }
+  if (it.status === "passed" && it.attempts.slice(0, -1).some((a) => a.status === "failed" || a.status === "timeout"))
+    return { label: "Passou na repetição", tone: "warn" }
+  return ITEM_STATUS[it.status]
+}
+
+/** Tipo do celular de uma tentativa, para o painel. */
+export const DEVICE_KIND_LABEL = { emulator: "emulador", physical: "físico", cloud: "BrowserStack" } as const
+
 export const QUEUE_STATUS: Record<QueueStatus, { label: string; tone: Tone }> = {
   running: { label: "Rodando", tone: "run" },
   paused: { label: "Pausada", tone: "warn" },

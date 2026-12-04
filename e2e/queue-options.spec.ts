@@ -42,6 +42,8 @@ test("esperas vêm ×2 na criação e podem ser alteradas na fila", async ({ pag
   await page.getByTestId("catalog-search").fill("CT_LOGIN_01-Caso-PASS")
   await page.getByTestId("select-visible").click()
   await page.getByTestId("open-create-queue").click()
+  await expect(page.getByTestId("queue-advanced-summary")).toContainText("fecha o app")
+  await page.getByTestId("queue-advanced").click()
   await expect(page.getByTestId("queue-wait-factor")).toHaveText("×2")
 
   // Act

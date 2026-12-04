@@ -1,11 +1,13 @@
 "use client"
 
+import { ChevronRight } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { type Project, PROJECT_ENVS, PROJECT_LABEL } from "@/core/giat"
 import type { AppMeta, CatalogEntry, Env, QueuePlatform, Spread } from "@/core/types"
 import { Button } from "@/components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   Dialog,
   DialogContent,
@@ -57,11 +59,16 @@ export function CreateQueueDialog({
   const [ipaId, setIpaId] = useState("")
   const [env, setEnv] = useState<Env>("hml")
   const [timeoutMin, setTimeoutMin] = useState("15")
-  const [retries, setRetries] = useState("0")
+  const [retries, setRetries] = useState("1")
+  // repetição da falha em aparelho estável (físico/BrowserStack): ligada por padrão
+  const [retryOnStable, setRetryOnStable] = useState(true)
+  const [shots, setShots] = useState<"errors" | "all">("errors")
+  const [stableCount, setStableCount] = useState<number | null>(null)
   const [closeAppAfter, setCloseAppAfter] = useState(true)
   const [allowSameAccount, setAllowSameAccount] = useState(true)
   const [waitFactor, setWaitFactor] = useState("2")
   const [sending, setSending] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -70,6 +77,18 @@ export function CreateQueueDialog({
     getJson<{ apps: AppMeta[] }>("/api/apps")
       .then((r) => setApps(r.apps))
       .catch(() => setApps([]))
+    // aparelhos estáveis em uso (físico ativado ou vaga do BrowserStack ligada) para avisar quando não há nenhum
+    getJson<{ devices: Array<{ kind: string; enabled?: boolean; state: string }> }>("/api/devices")
+      .then((r) =>
+        setStableCount(
+          r.devices.filter(
+            (d) =>
+              (d.kind === "physical" ? d.enabled === true : d.kind === "cloud" && d.enabled !== false) &&
+              d.state !== "offline",
+          ).length,
+        ),
+      )
+      .catch(() => setStableCount(null))
     if (giat)
       getJson<{ enabled: boolean; slots: Array<{ os?: string; enabled: boolean }> }>("/api/browserstack")
         .then((r) => setIosSlots(r.enabled ? r.slots.filter((x) => x.os === "ios" && x.enabled).length : 0))
@@ -112,6 +131,8 @@ export function CreateQueueDialog({
             ...(platform === "both" ? { iosAppId: ipaId, spread } : {}),
             timeoutSec,
             retries: Number(retries),
+            retryOnStable,
+            shots,
             closeAppAfter,
             allowSameAccount: true,
             testIds,
@@ -122,6 +143,8 @@ export function CreateQueueDialog({
             env,
             timeoutSec,
             retries: Number(retries),
+            retryOnStable,
+            shots,
             closeAppAfter,
             allowSameAccount,
             waitFactor: Number(waitFactor),
@@ -138,7 +161,7 @@ export function CreateQueueDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Criar fila com {testIds.length} caso(s)</DialogTitle>
           <DialogDescription>
@@ -151,7 +174,7 @@ export function CreateQueueDialog({
                   : " Os casos rodam nos celulares Android da fazenda e do BrowserStack.")}
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4">
+        <div className="-mx-1 grid min-h-0 gap-4 overflow-y-auto px-1 py-0.5">
           <div className="grid gap-2">
             <Label htmlFor="q-name">Nome</Label>
             <Input
@@ -225,7 +248,11 @@ export function CreateQueueDialog({
               <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Como dividir os casos">
                 {(
                   [
-                    ["next", "Próximo celular livre", "Cada caso roda uma vez, no primeiro celular livre (Android ou iPhone)"],
+                    [
+                      "next",
+                      "Próximo celular livre",
+                      "Cada caso roda uma vez, no primeiro celular livre (Android ou iPhone)",
+                    ],
                     ["each", "Cada caso nos dois", "O mesmo caso roda no Android e no iPhone"],
                   ] as const
                 ).map(([k, label, hint]) => (
@@ -245,7 +272,7 @@ export function CreateQueueDialog({
               </div>
             </div>
           )}
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
               <Label>Ambiente</Label>
               <Select value={env} onValueChange={(v) => setEnv(v as Env)}>
@@ -260,17 +287,6 @@ export function CreateQueueDialog({
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="q-timeout">Timeout (min)</Label>
-              <Input
-                id="q-timeout"
-                type="number"
-                min={0.2}
-                step={0.5}
-                value={timeoutMin}
-                onChange={(e) => setTimeoutMin(e.target.value)}
-              />
             </div>
             <div className="grid gap-2">
               <Label>Tentativas extras</Label>
@@ -288,63 +304,151 @@ export function CreateQueueDialog({
               </Select>
             </div>
           </div>
-          {!giat && (
-            <>
-              <div className="flex items-start justify-between gap-4 rounded-md border p-3">
-                <div className="grid gap-1">
-                  <Label>Esperas do teste</Label>
-                  <p className="text-muted-foreground text-xs">
-                    Multiplica os tempos de espera do projeto (TIMEOUT_S, TIMEOUT, TIMEOUT_M, TIMEOUT_L…).
-                    Emulador é mais lento que o aparelho físico; o teste só espera mais quando o elemento
-                    realmente demora.
-                  </p>
-                </div>
-                <Select value={waitFactor} onValueChange={setWaitFactor}>
-                  <SelectTrigger className="w-24" data-testid="queue-wait-factor">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {WAIT_FACTORS.map((f) => (
-                      <SelectItem key={f} value={String(f)}>
-                        {formatFactor(f)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+          <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+            <div className="grid gap-1">
+              <Label htmlFor="q-retry-stable">Repetir falhas em celular físico ou BrowserStack</Label>
+              <p className="text-muted-foreground text-xs">
+                A 1ª tentativa roda em qualquer celular. Se o caso falhar, a nova tentativa vai para um
+                aparelho físico ou do BrowserStack, que não sofrem com a lentidão do emulador (espera até 10
+                min por um livre; depois, qualquer celular).
+              </p>
+              {retryOnStable && stableCount === 0 && (
+                <p
+                  className="text-xs text-amber-700 dark:text-amber-400"
+                  data-testid="queue-retry-stable-none"
+                >
+                  Nenhum celular físico ou BrowserStack ativo agora: a repetição vai para qualquer celular.
+                </p>
+              )}
+              {retryOnStable && retries === "0" && (
+                <p
+                  className="text-xs text-amber-700 dark:text-amber-400"
+                  data-testid="queue-retry-stable-zero"
+                >
+                  Com 0 tentativas extras não há repetição: escolha ao menos 1.
+                </p>
+              )}
+            </div>
+            <Switch
+              id="q-retry-stable"
+              checked={retryOnStable}
+              onCheckedChange={(v) => {
+                setRetryOnStable(v)
+                if (v && retries === "0") setRetries("1")
+              }}
+              data-testid="queue-retry-stable"
+            />
+          </div>
+          <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+            <div className="grid gap-1">
+              <Label>Prints</Label>
+              <p className="text-muted-foreground text-xs">
+                {shots === "all"
+                  ? "Um print depois de cada passo, para ver o passo a passo no detalhe do caso. Deixa cada caso alguns segundos mais lento e usa mais disco (apagados em 7 dias)."
+                  : "Print da tela quando o caso falha."}
+                {!giat &&
+                  shots === "all" &&
+                  " No Robot, por enquanto, só o passo a passo do GI-App-Test tem prints."}
+              </p>
+            </div>
+            <Select value={shots} onValueChange={(v) => setShots(v as typeof shots)}>
+              <SelectTrigger className="w-40" data-testid="queue-shots">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="errors">Só nas falhas</SelectItem>
+                <SelectItem value="all">Todos os passos</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <Collapsible open={advanced} onOpenChange={setAdvanced} className="grid gap-3">
+            <CollapsibleTrigger
+              className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-left text-sm"
+              data-testid="queue-advanced"
+            >
+              <ChevronRight
+                className={`size-4 shrink-0 transition-transform ${advanced ? "rotate-90" : ""}`}
+              />
+              <span className="text-foreground font-medium">Avançado</span>
+              <span className="truncate" data-testid="queue-advanced-summary">
+                · timeout {timeoutMin} min{!giat && ` · esperas ${formatFactor(Number(waitFactor))}`}
+                {!giat && (allowSameAccount ? " · mesma conta" : " · uma conta por vez")}
+                {closeAppAfter ? " · fecha o app" : " · app fica aberto"}
+              </span>
+            </CollapsibleTrigger>
+            <CollapsibleContent className="grid gap-4">
+              <div className="grid gap-2">
+                <Label htmlFor="q-timeout">Timeout por caso (min)</Label>
+                <Input
+                  id="q-timeout"
+                  type="number"
+                  min={0.2}
+                  step={0.5}
+                  value={timeoutMin}
+                  onChange={(e) => setTimeoutMin(e.target.value)}
+                  className="w-32"
+                  data-testid="queue-timeout"
+                />
               </div>
+              {!giat && (
+                <>
+                  <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+                    <div className="grid gap-1">
+                      <Label>Esperas do teste</Label>
+                      <p className="text-muted-foreground text-xs">
+                        Multiplica os tempos de espera do projeto (TIMEOUT_S, TIMEOUT, TIMEOUT_M, TIMEOUT_L…).
+                        Emulador é mais lento que o aparelho físico; o teste só espera mais quando o elemento
+                        realmente demora.
+                      </p>
+                    </div>
+                    <Select value={waitFactor} onValueChange={setWaitFactor}>
+                      <SelectTrigger className="w-24" data-testid="queue-wait-factor">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {WAIT_FACTORS.map((f) => (
+                          <SelectItem key={f} value={String(f)}>
+                            {formatFactor(f)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+                    <div className="grid gap-1">
+                      <Label htmlFor="q-same-account">Usar vários celulares com a mesma conta</Label>
+                      <p className="text-muted-foreground text-xs">
+                        Os casos saem em sequência para qualquer celular livre, mesmo usando a mesma conta
+                        (cada caso faz o próprio login). Desligue se o app derrubar a sessão quando a conta
+                        entra em outro aparelho.
+                      </p>
+                    </div>
+                    <Switch
+                      id="q-same-account"
+                      checked={allowSameAccount}
+                      onCheckedChange={setAllowSameAccount}
+                      data-testid="queue-same-account"
+                    />
+                  </div>
+                </>
+              )}
               <div className="flex items-start justify-between gap-4 rounded-md border p-3">
                 <div className="grid gap-1">
-                  <Label htmlFor="q-same-account">Usar vários celulares com a mesma conta</Label>
+                  <Label htmlFor="q-close-app">Fechar o app ao terminar cada caso</Label>
                   <p className="text-muted-foreground text-xs">
-                    Os casos saem em sequência para qualquer celular livre, mesmo usando a mesma conta (cada
-                    caso faz o próprio login). Desligue se o app derrubar a sessão quando a conta entra em
-                    outro aparelho.
+                    Evita que o app fique aberto (tocando vídeo) no celular parado, gastando CPU e memória do
+                    servidor.
                   </p>
                 </div>
                 <Switch
-                  id="q-same-account"
-                  checked={allowSameAccount}
-                  onCheckedChange={setAllowSameAccount}
-                  data-testid="queue-same-account"
+                  id="q-close-app"
+                  checked={closeAppAfter}
+                  onCheckedChange={setCloseAppAfter}
+                  data-testid="queue-close-app"
                 />
               </div>
-            </>
-          )}
-          <div className="flex items-start justify-between gap-4 rounded-md border p-3">
-            <div className="grid gap-1">
-              <Label htmlFor="q-close-app">Fechar o app ao terminar cada caso</Label>
-              <p className="text-muted-foreground text-xs">
-                Evita que o app fique aberto (tocando vídeo) no celular parado, gastando CPU e memória do
-                servidor.
-              </p>
-            </div>
-            <Switch
-              id="q-close-app"
-              checked={closeAppAfter}
-              onCheckedChange={setCloseAppAfter}
-              data-testid="queue-close-app"
-            />
-          </div>
+            </CollapsibleContent>
+          </Collapsible>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -388,8 +492,14 @@ function AppPicker({
       ) : (
         <>
           <Select value={value} onValueChange={onChange}>
-            <SelectTrigger className="w-full min-w-0 [&>span]:truncate" data-testid={testid} title={app?.originalName}>
-              <SelectValue placeholder={placeholder}>{app ? `${app.versionName} (${app.versionCode})` : null}</SelectValue>
+            <SelectTrigger
+              className="w-full min-w-0 [&>span]:truncate"
+              data-testid={testid}
+              title={app?.originalName}
+            >
+              <SelectValue placeholder={placeholder}>
+                {app ? `${app.versionName} (${app.versionCode})` : null}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent className="max-w-[min(36rem,calc(100vw-2rem))]">
               {(apps ?? []).map((a) => (

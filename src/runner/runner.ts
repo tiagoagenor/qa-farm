@@ -36,6 +36,7 @@ import { InfraBreaker } from "@/core/infra-breaker"
 import { stepThrottle, throttleRoom, type ThrottleState } from "@/core/cpu-throttle"
 import { DEFAULT_EMULATOR_PROFILE, type DeviceSpecs, type EmulatorProfile, EmulatorProfilesSchema, parseDeviceSpecs, profileLabel } from "@/core/emulator-profile"
 import { classifyGiat, type GiatJsonResult, giatEnv, parseEnvFile, PROJECT_ENVS } from "@/core/giat"
+import { expiredStepDirs, STEP_SHOTS_DIR } from "@/core/giat-steps"
 import { evaluateHealth, type HealthResult, type HealthState } from "@/core/health"
 import { type HostSample, MetricsFileSchema, MetricsHistory } from "@/core/metrics"
 import { parseMassa } from "@/core/massa"
@@ -174,6 +175,7 @@ export class Runner {
   private desired = 0
   private lastDesiredAttempt = 0
   private lastLowMemLog = 0
+  private lastStepsPrune = 0
   // saúde desta máquina (memória, CPU, temperatura): leitura periódica, histórico curto e freio
   private metricsHistory = new MetricsHistory()
   private healthState: HealthState = {}
@@ -417,6 +419,7 @@ export class Runner {
       this.robotGit.tick()
       if (this.giatPresent()) this.giatGit.tick()
       await this.collectMetrics()
+      await this.pruneStepShots()
       await this.dispatch()
       await this.writeRunnerState()
       await this.writeMachinesStatus()
@@ -431,6 +434,21 @@ export class Runner {
     this.remote.shutdown()
     await this.writeRunnerState()
     await Promise.all([...this.writeChains.values()])
+  }
+
+  /** Prints de passo ("Todos os passos") ocupam disco: apagados 7 dias depois do fim da tentativa (a cada 6 h). */
+  private async pruneStepShots(): Promise<void> {
+    const now = Date.now()
+    if (now - this.lastStepsPrune < 6 * 60 * 60_000) return
+    this.lastStepsPrune = now
+    let removed = 0
+    for (const rel of expiredStepDirs(this.queues.values(), now)) {
+      const dir = path.join(this.p.runs, rel)
+      if (!fs.existsSync(dir)) continue
+      await fsp.rm(dir, { recursive: true, force: true }).catch(() => undefined)
+      removed++
+    }
+    if (removed) this.log(`prints de passo apagados (mais de 7 dias): ${removed} tentativa(s)`)
   }
 
   // ------------------------------------------------------------ BrowserStack ---
@@ -984,6 +1002,17 @@ export class Runner {
             ok: false,
             message: `A fila "${other.name}" usa outro ${otherApk ? "APK" : ".ipa"}. Um app por vez: aguarde, cancele ou use o mesmo app.`,
           }
+        // "Rodar em…": o celular precisa existir, estar em uso nos testes e ser da plataforma da fila
+        if (c.input.pinSerial) {
+          const d = this.devices.get(c.input.pinSerial)
+          if (!d) return { ok: false, message: `Celular ${c.input.pinSerial} não encontrado` }
+          if (d.kind === "physical" && !d.enabled)
+            return { ok: false, message: "Ative o celular (\"Usar nos testes\") na página Celulares antes de rodar nele" }
+          if (d.enabled === false) return { ok: false, message: "Este celular está fora dos testes (\"Usar nos testes\" desligado)" }
+          const os = this.slotOs(d.serial)
+          if (platform === "both" || (platform === "ios") !== (os === "ios"))
+            return { ok: false, message: os === "ios" ? "No iPhone escolha um .ipa" : "Neste celular escolha um APK" }
+        }
         const input = { ...c.input, platform }
         const project = c.input.project ?? "robot"
         if (!(PROJECT_ENVS[project] as readonly string[]).includes(c.input.env))
@@ -1057,6 +1086,9 @@ export class Runner {
             platform: q.platform,
             iosAppId: q.iosAppId,
             spread: q.spread,
+            retryOnStable: q.options.retryOnStable,
+            shots: q.options.shots,
+            pinSerial: q.items.find((i) => i.pinSerial)?.pinSerial,
             timeoutSec: q.options.timeoutSec,
             retries: q.options.retries,
             closeAppAfter: q.options.closeAppAfter,
@@ -1997,7 +2029,13 @@ export class Runner {
           ![...this.running.values()].some((r) => r.serial === d.serial),
       )
       .filter((d) => !this.breaker.blockedUntil(d.serial))
-      .map((d) => ({ serial: d.serial, index: d.index!, machineId: d.machineId, platform: this.slotOs(d.serial) }))
+      .map((d) => ({
+        serial: d.serial,
+        index: d.index!,
+        machineId: d.machineId,
+        platform: this.slotOs(d.serial),
+        kind: d.kind,
+      }))
     if (free.length === 0) return
     // fila Android com o APK ativo; fila de iPhone com o .ipa ativo (o scheduler casa plataforma com celular)
     const queues = [...this.queues.values()].filter((q) => {
@@ -2073,7 +2111,15 @@ export class Runner {
       }
       return
     }
-    for (const a of schedule(queues, usable, running)) {
+    // repetição em aparelho estável só espera se a fazenda tem algum (físico ativado ou vaga do BrowserStack ligada)
+    const stableExists = [...this.devices.values()].some(
+      (d) =>
+        (d.kind === "physical" || d.kind === "cloud") &&
+        d.enabled !== false &&
+        (d.kind === "cloud" || d.enabled) &&
+        d.state !== "offline",
+    )
+    for (const a of schedule(queues, usable, running, Date.now(), stableExists)) {
       if (slots <= 0) break
       // sem memória livre, o caso espera na fila: com emuladores rodando teste o servidor pode travar (OOM)
       if (memMb < this.cfg.minFreeMemMb) {
@@ -2316,6 +2362,7 @@ export class Runner {
                   pgid: pgid || undefined,
                   machineId,
                   device: deviceLabel(this.devices.get(a.serial)),
+                  deviceKind: this.devices.get(a.serial)?.kind,
                   robotOn: host,
                 },
               ],
@@ -2391,6 +2438,8 @@ export class Runner {
         GIAT_SESSION_FILE: path.join(dir, "session.json"),
       })
     }
+    // "Todos os passos": print depois de cada ação em <tentativa>/steps/ (fora da lista de prints de falha)
+    if (q.options.shots === "all") Object.assign(env, { GIAT_SHOTS: "all", GIAT_STEPS_DIR: path.join(dir, STEP_SHOTS_DIR) })
     const args = [
       path.join(this.cfg.giatDir, "run.mjs"),
       it.fileLongName,
