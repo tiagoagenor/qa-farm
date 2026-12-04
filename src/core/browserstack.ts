@@ -11,6 +11,8 @@ export const BsSlotSchema = z.object({
   id: z.number().int().min(1).max(50),
   device: z.string().min(1).max(80),
   osVersion: z.string().min(1).max(20),
+  /** vagas antigas não têm: Android */
+  os: z.enum(["android", "ios"]).default("android"),
   enabled: z.boolean(),
 })
 export type BsSlot = z.infer<typeof BsSlotSchema>
@@ -66,7 +68,12 @@ export function bsBudget(opts: { freeSlots: number; ourRunning: number; plan: Bs
   return Math.max(0, Math.min(opts.freeSlots, room))
 }
 
-export function nextSlotId(slots: BsSlot[]): number {
+/** Nome da vaga na tela: "Galaxy S23 · Android 13", "iPhone 15 · iOS 17". */
+export function slotLabel(slot: { device: string; osVersion: string; os?: string }): string {
+  return `${slot.device} · ${slot.os === "ios" ? "iOS" : "Android"} ${slot.osVersion}`
+}
+
+export function nextSlotId(slots: Array<Pick<BsSlot, "id">>): number {
   let i = 1
   const used = new Set(slots.map((s) => s.id))
   while (used.has(i)) i++

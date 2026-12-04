@@ -7,6 +7,7 @@ export function dataPaths(dataDir: string) {
     apps: path.join(dataDir, "apps"),
     app: (appId: string) => path.join(dataDir, "apps", appId),
     appApk: (appId: string) => path.join(dataDir, "apps", appId, "app.apk"),
+    appIpa: (appId: string) => path.join(dataDir, "apps", appId, "app.ipa"),
     appMeta: (appId: string) => path.join(dataDir, "apps", appId, "meta.json"),
     uploads: path.join(dataDir, "uploads"),
     catalog: path.join(dataDir, "catalog", "catalog.json"),

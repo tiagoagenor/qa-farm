@@ -74,7 +74,7 @@ export function AppManager() {
       if (r.status === 201) {
         const app = (r.body as { app: AppMeta }).app
         setState({ phase: "done", app })
-        toast.success(`APK ${app.versionName} (${app.versionCode}) enviado`)
+        toast.success(`${app.platform === "ios" ? ".ipa" : "APK"} ${app.versionName} (${app.versionCode}) enviado`)
         void reload()
       } else {
         setState({ phase: "error", name: file.name, message: (r.body as { error?: string }).error ?? `Erro ${r.status}` })
@@ -93,11 +93,14 @@ export function AppManager() {
 
   return (
     <div>
-      <PageHeader title="Apps" description="Envie o APK que será testado. Cada fila escolhe qual APK usar; ele é instalado em todos os celulares antes dos casos." />
+      <PageHeader title="Apps" description="Envie o APK (Android) ou o .ipa (iPhone) que será testado. Cada fila escolhe qual app usar; o APK é instalado em todos os celulares antes dos casos e o .ipa vai para os iPhones do BrowserStack." />
       <Card className="mb-6">
         <CardHeader>
-          <CardTitle>Enviar APK</CardTitle>
-          <CardDescription>Aceita APK com código x86_64 (roda no emulador) e Android mínimo até 13. Limite de 400 MB.</CardDescription>
+          <CardTitle>Enviar app</CardTitle>
+          <CardDescription>
+            APK com código x86_64 (roda no emulador) e Android mínimo até 13, ou .ipa de iPhone (build para aparelho,
+            roda só no BrowserStack). Limite de 400 MB.
+          </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
           <div
@@ -114,14 +117,14 @@ export function AppManager() {
             }}
           >
             <Upload className="text-muted-foreground size-8" />
-            <p className="text-sm">Arraste o arquivo .apk aqui ou</p>
+            <p className="text-sm">Arraste o arquivo .apk ou .ipa aqui ou</p>
             <Button variant="outline" disabled={uploading} onClick={() => input.current?.click()} data-testid="choose-apk">
               Escolher arquivo
             </Button>
             <input
               ref={input}
               type="file"
-              accept=".apk,application/vnd.android.package-archive"
+              accept=".apk,.ipa,application/vnd.android.package-archive"
               className="hidden"
               data-testid="apk-input"
               onChange={(e) => {
@@ -141,13 +144,14 @@ export function AppManager() {
               <Progress value={(state.loaded / Math.max(1, state.total)) * 100} />
             </div>
           )}
-          {state.phase === "validating" && <p className="text-sm">Validando {state.name} (lendo o manifesto do APK)…</p>}
+          {state.phase === "validating" && <p className="text-sm">Validando {state.name} (lendo o manifesto do app)…</p>}
           {state.phase === "done" && (
             <Alert data-testid="upload-ok">
-              <AlertTitle>APK aceito</AlertTitle>
+              <AlertTitle>{state.app.platform === "ios" ? ".ipa aceito (iPhone)" : "APK aceito"}</AlertTitle>
               <AlertDescription>
-                {state.app.package} · versão {state.app.versionName} ({state.app.versionCode}) · minSdk {state.app.minSdk} ·{" "}
-                {state.app.abis.join(", ") || "sem código nativo"}
+                {state.app.platform === "ios"
+                  ? `${state.app.package} · versão ${state.app.versionName} (${state.app.versionCode})${state.app.minOs ? ` · iOS mínimo ${state.app.minOs}` : ""} · roda nos iPhones do BrowserStack`
+                  : `${state.app.package} · versão ${state.app.versionName} (${state.app.versionCode}) · minSdk ${state.app.minSdk} · ${state.app.abis.join(", ") || "sem código nativo"}`}
               </AlertDescription>
             </Alert>
           )}
@@ -163,15 +167,15 @@ export function AppManager() {
       {loading && !data ? (
         <Skeleton className="h-32" />
       ) : apps.length === 0 ? (
-        <EmptyState title="Nenhum APK enviado ainda" />
+        <EmptyState title="Nenhum app enviado ainda" />
       ) : (
         <div className="rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>APK</TableHead>
+                <TableHead>App</TableHead>
                 <TableHead>Versão</TableHead>
-                <TableHead>ABIs</TableHead>
+                <TableHead>Plataforma</TableHead>
                 <TableHead className="text-right">Tamanho</TableHead>
                 <TableHead>Enviado</TableHead>
                 <TableHead className="text-right">Filas</TableHead>
@@ -189,6 +193,13 @@ export function AppManager() {
                     {a.versionName} <span className="text-muted-foreground">({a.versionCode})</span>
                   </TableCell>
                   <TableCell className="flex flex-wrap gap-1">
+                    {a.platform === "ios" ? (
+                      <Badge variant="default" data-testid="app-ios">
+                        iPhone{a.minOs ? ` · iOS ${a.minOs}+` : ""}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline">Android</Badge>
+                    )}
                     {a.abis.map((x) => (
                       <Badge key={x} variant={x === "x86_64" ? "default" : "secondary"}>
                         {x}
@@ -211,7 +222,7 @@ export function AppManager() {
                       <AlertDialogContent>
                         <AlertDialogHeader>
                           <AlertDialogTitle>Apagar {a.originalName}?</AlertDialogTitle>
-                          <AlertDialogDescription>O arquivo do APK é removido do servidor. O histórico das filas continua.</AlertDialogDescription>
+                          <AlertDialogDescription>O arquivo do app é removido do servidor. O histórico das filas continua.</AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>Voltar</AlertDialogCancel>

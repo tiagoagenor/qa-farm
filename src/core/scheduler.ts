@@ -5,6 +5,8 @@ export interface FreeDevice {
   index: number
   /** máquina do celular (ausente = mestre) */
   machineId?: string
+  /** ausente = android; ios = vaga de iPhone do BrowserStack */
+  platform?: "android" | "ios"
 }
 
 export interface RunningItem {
@@ -53,8 +55,10 @@ export function schedule(queues: Queue[], freeDevices: FreeDevice[], running: Ru
 
   for (const q of ordered) {
     if (free.length === 0) break
-    // GI-App-Test roda em todos: mestre, workers (Appium pelo túnel) e BrowserStack (sessão na nuvem)
-    const eligible = (_d: FreeDevice) => true
+    // GI-App-Test roda em todos: mestre, workers (Appium pelo túnel) e BrowserStack (sessão na nuvem).
+    // Fila de iPhone (.ipa) só nas vagas de iPhone; fila Android nunca nelas.
+    const platform = q.platform ?? "android"
+    const eligible = (d: FreeDevice) => (d.platform ?? "android") === platform
     const shared = q.options.allowSameAccount === true
     const pending = pendingByAccount(q.items)
     const candidates = q.items
@@ -73,6 +77,7 @@ export function schedule(queues: Queue[], freeDevices: FreeDevice[], running: Ru
         : -1
       const unused = free.findIndex((d) => eligible(d) && !used.has(d.serial))
       const idx = otherMachine >= 0 ? otherMachine : unused >= 0 ? unused : free.findIndex(eligible)
+      if (idx < 0) break
       const [dev] = free.splice(idx, 1)
       for (const a of it.accounts) locked.add(a)
       out.push({ queueId: q.id, itemId: it.id, serial: dev.serial })

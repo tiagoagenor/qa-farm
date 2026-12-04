@@ -5,8 +5,15 @@ import { ProjectSchema } from "./giat"
 import { BranchNameSchema } from "./project-git"
 
 // ---------------------------------------------------------------- apps ---
+export const PlatformSchema = z.enum(["android", "ios"])
+export type Platform = z.infer<typeof PlatformSchema>
+
 export const AppMetaSchema = z.object({
   id: z.string(),
+  /** ausente = Android (APK); ios = .ipa, roda só nas vagas de iPhone do BrowserStack */
+  platform: PlatformSchema.optional(),
+  /** iOS: versão mínima do iOS (MinimumOSVersion) */
+  minOs: z.string().optional(),
   originalName: z.string(),
   package: z.string(),
   versionName: z.string(),
@@ -142,6 +149,8 @@ export const QueueSchema = z.object({
   env: EnvSchema,
   /** projeto de testes (ausente = Robot) */
   project: ProjectSchema.optional(),
+  /** ausente = Android (celulares da fazenda + BrowserStack Android); ios = só iPhones do BrowserStack */
+  platform: PlatformSchema.optional(),
   status: QueueStatusSchema,
   options: QueueOptionsSchema,
   snapshotHash: z.string().optional(),
@@ -268,7 +277,12 @@ export const CommandSchema = z.discriminatedUnion("type", [
     maxScreenSessions: z.number().int().min(0).max(20).optional(),
   }),
   z.object({ type: z.literal("bs_set_enabled"), enabled: z.boolean() }),
-  z.object({ type: z.literal("bs_add_slot"), device: z.string().min(1).max(80), osVersion: z.string().min(1).max(20) }),
+  z.object({
+    type: z.literal("bs_add_slot"),
+    device: z.string().min(1).max(80),
+    osVersion: z.string().min(1).max(20),
+    os: z.enum(["android", "ios"]).optional(), // ausente = android
+  }),
   z.object({ type: z.literal("bs_remove_slot"), id: z.number().int() }),
   z.object({ type: z.literal("bs_set_run_on"), machineId: z.string().max(32).nullable() }),
   z.object({ type: z.literal("bs_set_slot_enabled"), id: z.number().int(), enabled: z.boolean() }),

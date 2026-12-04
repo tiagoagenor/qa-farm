@@ -484,7 +484,7 @@ export function QueueDetail({ id }: { id: string }) {
             {q.name} <StatusBadge {...QUEUE_STATUS[q.status]} />
           </span>
         }
-        description={`${q.project === "giat" ? "GI-App-Test · " : ""}Criada ${formatDateTime(q.createdAt)} · ambiente ${q.project === "giat" ? q.env.toUpperCase() : q.env} · timeout ${formatDuration(q.options.timeoutSec)} · ${q.options.retries} tentativa(s) extra(s) · ${q.project === "giat" ? "" : `esperas ${formatFactor(q.options.waitFactor)} · `}${q.options.closeAppAfter === false ? "app fica aberto ao fim do caso" : "fecha o app ao fim de cada caso"}${q.project === "giat" ? "" : ` · ${q.options.allowSameAccount ? "mesma conta em vários celulares" : "uma conta por vez"}`}`}
+        description={`${q.project === "giat" ? "GI-App-Test · " : ""}${q.platform === "ios" ? "iPhone (BrowserStack) · " : ""}Criada ${formatDateTime(q.createdAt)} · ambiente ${q.project === "giat" ? q.env.toUpperCase() : q.env} · timeout ${formatDuration(q.options.timeoutSec)} · ${q.options.retries} tentativa(s) extra(s) · ${q.project === "giat" ? "" : `esperas ${formatFactor(q.options.waitFactor)} · `}${q.options.closeAppAfter === false ? "app fica aberto ao fim do caso" : "fecha o app ao fim de cada caso"}${q.project === "giat" ? "" : ` · ${q.options.allowSameAccount ? "mesma conta em vários celulares" : "uma conta por vez"}`}`}
         actions={
           <>
             <Button variant="outline" asChild>

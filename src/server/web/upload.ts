@@ -11,6 +11,8 @@ import type { DataPaths } from "@/core/paths"
 import { readJson, writeJsonAtomic } from "@/core/store"
 import { type AppMeta, AppMetaSchema } from "@/core/types"
 import type { Aapt2 } from "@/server/aapt2"
+import { ipaProblems } from "@/core/parsers/plist"
+import { readIpaInfo } from "@/server/ipa"
 
 export const MAX_APK_BYTES = 400 * 1024 * 1024
 
@@ -23,7 +25,7 @@ function sanitizeName(name: string): string {
   return base.slice(0, 200) || "app.apk"
 }
 
-/** Recebe o APK em streaming (sem carregar na memória), valida e publica em apps/<id>/. */
+/** Recebe o APK (ou o .ipa do iPhone) em streaming (sem carregar na memória), valida e publica em apps/<id>/. */
 export async function receiveApk(
   body: ReadableStream<Uint8Array>,
   originalName: string,
@@ -55,7 +57,33 @@ export async function receiveApk(
     if (size === 0) return { ok: false, status: 400, error: "Arquivo vazio" }
     const digest = md5.digest("hex")
     const existing = await findByMd5(p, digest)
-    if (existing) return { ok: false, status: 409, error: "Este APK já foi enviado", existingId: existing.id }
+    if (existing) return { ok: false, status: 409, error: existing.platform === "ios" ? "Este .ipa já foi enviado" : "Este APK já foi enviado", existingId: existing.id }
+    // .ipa (iPhone): só roda nas vagas de iPhone do BrowserStack
+    if (/\.ipa$/i.test(originalName)) {
+      const ipa = await readIpaInfo(part)
+      if (!ipa) return { ok: false, status: 422, error: "Arquivo não é um .ipa válido (sem Payload/<App>.app/Info.plist)" }
+      const problems = ipaProblems(ipa)
+      if (problems.length) return { ok: false, status: 422, error: problems.join("; ") }
+      const meta: AppMeta = {
+        id,
+        platform: "ios",
+        originalName: sanitizeName(originalName),
+        package: ipa.bundleId,
+        versionName: ipa.versionName,
+        versionCode: ipa.versionCode,
+        minSdk: 0,
+        minOs: ipa.minOs || undefined,
+        abis: [],
+        launchableActivity: "",
+        md5: digest,
+        size,
+        uploadedAt: (deps.now ?? new Date()).toISOString(),
+      }
+      await fsp.mkdir(p.app(id), { recursive: true })
+      await fsp.rename(part, p.appIpa(id))
+      await writeJsonAtomic(p.appMeta(id), meta)
+      return { ok: true, app: meta }
+    }
     const badging = await aapt2.badging(part)
     const info = badging ? parseBadging(badging) : null
     if (!info) return { ok: false, status: 422, error: "Arquivo não é um APK válido" }

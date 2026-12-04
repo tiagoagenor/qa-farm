@@ -230,3 +230,21 @@ describe("schedule", () => {
     expect(result.map((a) => a.serial)).toEqual(["server02:emulator-5554", "browserstack:1", "emulator-5556"])
   })
 })
+
+describe("schedule · plataforma", () => {
+  it("fila de iPhone só vai para vaga de iPhone; fila Android nunca vai para ela", () => {
+    // Arrange
+    const ios = queue([item("I1"), item("I2")], { id: "q-ios", platform: "ios" })
+    const android = queue([item("A1"), item("A2")], { id: "q-and" })
+    const free = [
+      { serial: "browserstack:2", index: 9902, machineId: "browserstack", platform: "ios" as const },
+      device("emulator-5554"),
+    ]
+
+    // Act
+    const out = schedule([ios, android], free, [])
+
+    // Assert
+    expect(out.map((a) => `${a.queueId}→${a.serial}`).sort()).toEqual(["q-and→emulator-5554", "q-ios→browserstack:2"])
+  })
+})

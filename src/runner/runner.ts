@@ -28,6 +28,7 @@ import {
   BsStateSchema,
   nextSlotId,
   slotIdFromKey,
+  slotLabel,
   slotIndex,
   slotKey,
 } from "@/core/browserstack"
@@ -201,7 +202,10 @@ export class Runner {
   private readonly robotGit: ProjectGitManager
   private readonly giatGit: ProjectGitManager
   private giatChain: Promise<unknown> = Promise.resolve()
+  /** APK (Android) da fila ativa: instalado nos celulares da fazenda e enviado às vagas Android do BrowserStack */
   private activeAppId?: string
+  /** .ipa da fila de iPhone ativa: só nas vagas de iPhone do BrowserStack (nunca instalado via adb) */
+  private iosAppId?: string
   private appMetaCache = new Map<string, AppMeta | null>()
   private ticking = false
   private readonly startedAt = new Date().toISOString()
@@ -314,6 +318,7 @@ export class Runner {
     // robots que o runner anterior deixou nos workers: encerra assim que o worker responder
     for (const r of prev?.remoteRuns ?? []) this.remoteCleanup.push({ ...r, since: Date.now() })
     this.activeAppId = prev?.activeAppId
+    if ((await this.appMeta(this.activeAppId))?.platform === "ios") this.activeAppId = undefined
     // 2) Appiums antigos (sessões presas) — sobem de novo sob demanda
     await this.appium.killStray()
     // 3) filas: o que estava rodando volta para a fila
@@ -444,7 +449,7 @@ export class Runner {
       }
       if (now - this.bsDevicesAt > 6 * 3600_000) {
         try {
-          const list = (await bs.devices()).filter((d) => d.os === "android")
+          const list = (await bs.devices()).filter((d) => d.os === "android" || d.os === "ios")
           await writeJsonAtomic(path.join(this.p.state, "browserstack-devices.json"), {
             updatedAt: new Date().toISOString(),
             devices: list,
@@ -466,20 +471,37 @@ export class Runner {
   }
 
   /** Vagas como "celulares" do tipo cloud. */
-  private bsDevices(meta: AppMeta | null, busyBySerial: Map<string, RunningAttempt>, now: string): Device[] {
+  private bsDevices(
+    android: AppMeta | null,
+    ios: AppMeta | null,
+    busyBySerial: Map<string, RunningAttempt>,
+    now: string,
+  ): Device[] {
     const bs = this.ad.browserstack
-    const md5 = meta?.md5 ?? ""
-    const app = md5 ? this.bsApps[md5] : undefined
-    const fresh = !!app && Date.now() - Date.parse(app.uploadedAt) < BS_APP_MAX_AGE_MS
-    if (this.bs.enabled && bs.configured && meta && !fresh) this.bsUpload(meta)
+    const isFresh = (m: AppMeta | null) => {
+      const app = m ? this.bsApps[m.md5] : undefined
+      return !!app && Date.now() - Date.parse(app.uploadedAt) < BS_APP_MAX_AGE_MS
+    }
+    // envia o app de cada plataforma que tem vaga (o .ipa só quando há iPhone)
+    for (const m of [android, ios])
+      if (
+        this.bs.enabled &&
+        bs.configured &&
+        m &&
+        !isFresh(m) &&
+        this.bs.slots.some((s) => s.os === (m.platform ?? "android"))
+      )
+        this.bsUpload(m)
     return this.bs.slots.map((slot) => {
+      const meta = slot.os === "ios" ? ios : android
+      const fresh = isFresh(meta)
       const serial = slotKey(slot.id)
       const base: Device = {
         serial,
         kind: "cloud",
         adbState: "cloud",
         index: slotIndex(slot.id),
-        name: `${slot.device} · Android ${slot.osVersion}`,
+        name: slotLabel(slot),
         model: slot.device,
         machineId: BS_MACHINE_ID,
         enabled: slot.enabled && this.bs.enabled,
@@ -502,6 +524,8 @@ export class Runner {
         return { ...base, note: "Credenciais do BrowserStack não configuradas no .env do painel" }
       if (!this.bs.enabled) return { ...base, note: "BrowserStack desligado" }
       if (this.bsError) return { ...base, note: `BrowserStack: ${this.bsError}` }
+      if (slot.os === "ios" && !meta)
+        return { ...base, state: "ready", note: "iPhone: recebe casos de fila criada com um .ipa" }
       if (meta && !fresh)
         return {
           ...base,
@@ -512,24 +536,30 @@ export class Runner {
     })
   }
 
-  /** Envia o APK ao BrowserStack uma vez por md5 (em segundo plano). */
+  /** Envia o APK (ou o .ipa) ao BrowserStack uma vez por md5 (em segundo plano). */
   private bsUpload(meta: AppMeta): void {
     if (this.bsUploading.has(meta.md5)) return
     this.log(`enviando ${meta.versionName} (${meta.versionCode}) ao BrowserStack`)
     const job = this.ad.browserstack
-      .upload(this.p.appApk(meta.id), `qafarm-${meta.md5}`)
+      .upload(meta.platform === "ios" ? this.p.appIpa(meta.id) : this.p.appApk(meta.id), `qafarm-${meta.md5}`)
       .then(async (appUrl) => {
         this.bsApps = { ...this.bsApps, [meta.md5]: { appUrl, uploadedAt: new Date().toISOString() } }
         await writeJsonAtomic(this.p.browserstackApps, { apps: this.bsApps })
-        this.log(`APK ${meta.versionCode} no BrowserStack: ${appUrl}`)
+        this.log(`${meta.platform === "ios" ? ".ipa" : "APK"} ${meta.versionCode} no BrowserStack: ${appUrl}`)
         this.lastDeviceRefresh = 0
       })
       .catch((e: Error) => {
-        this.bsError = `falha ao enviar o APK: ${e.message}`
+        this.bsError = `falha ao enviar o ${meta.platform === "ios" ? ".ipa" : "APK"}: ${e.message}`
         this.log(this.bsError)
       })
       .finally(() => setTimeout(() => this.bsUploading.delete(meta.md5), 60_000))
     this.bsUploading.set(meta.md5, job)
+  }
+
+  /** Plataforma do celular: vaga de iPhone do BrowserStack = ios; todo o resto = android. */
+  private slotOs(serial: string): "android" | "ios" {
+    const id = slotIdFromKey(serial)
+    return id !== null && this.bs.slots.find((s) => s.id === id)?.os === "ios" ? "ios" : "android"
   }
 
   /** Variáveis do caso numa vaga do BrowserStack (o listener abre a sessão lá). */
@@ -543,6 +573,7 @@ export class Runner {
       QAFARM_BS_APP: app.appUrl,
       QAFARM_BS_DEVICE: slot.device,
       QAFARM_BS_OS: slot.osVersion,
+      QAFARM_BS_PLATFORM: slot.os,
       QAFARM_BS_USER: this.cfg.bsUser,
       QAFARM_BS_KEY: this.cfg.bsKey,
       QAFARM_BS_BUILD: `QA Farm · ${queueName}`.slice(0, 250),
@@ -726,7 +757,17 @@ export class Runner {
    * (fica pré-instalado e a primeira fila começa sem esperar a instalação).
    */
   private async pickActiveApp(): Promise<void> {
-    const active = [...this.queues.values()]
+    // iPhone: o .ipa da fila de iPhone ativa mais antiga (sem fila ativa, nenhum: não há o que pré-instalar)
+    this.iosAppId = [...this.queues.values()]
+      .filter(
+        (q) =>
+          q.platform === "ios" &&
+          (q.status === "running" || q.status === "paused") &&
+          q.items.some((i) => i.status === "queued" || i.status === "running"),
+      )
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.appId
+    const androidQueues = [...this.queues.values()].filter((q) => q.platform !== "ios")
+    const active = androidQueues
       .filter(
         (q) =>
           (q.status === "running" || q.status === "paused") &&
@@ -740,7 +781,7 @@ export class Runner {
     // sem fila ativa: mantém a versão da fila mais recente (mesmo terminada) — não troca o app dos celulares
     // quando a fila acaba (voltar para um APK mais antigo obriga desinstalar no aparelho físico).
     // Nunca houve fila: pré-instala o APK enviado por último.
-    const latest = [...this.queues.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+    const latest = androidQueues.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
     if (latest && (await this.appMeta(latest.appId))) {
       this.activeAppId = latest.appId
       return
@@ -754,7 +795,7 @@ export class Runner {
     let best: AppMeta | null = null
     for (const d of dirs) {
       const m = await this.appMeta(d)
-      if (m && (!best || m.uploadedAt > best.uploadedAt)) best = m
+      if (m && m.platform !== "ios" && (!best || m.uploadedAt > best.uploadedAt)) best = m
     }
     return best?.id
   }
@@ -898,16 +939,28 @@ export class Runner {
       case "create_queue": {
         const meta = await this.appMeta(c.input.appId)
         if (!meta) return { ok: false, message: "App não encontrado" }
+        const platform = meta.platform ?? "android"
+        if (platform === "ios") {
+          // iPhone: só GI-App-Test (o projeto Robot é Android) e só nas vagas de iPhone do BrowserStack
+          if ((c.input.project ?? "robot") !== "giat")
+            return { ok: false, message: "Fila de iPhone (.ipa) só roda no GI-App-Test" }
+          if (!this.bs.slots.some((s) => s.os === "ios" && s.enabled))
+            return {
+              ok: false,
+              message: "Nenhum iPhone ativo no BrowserStack: adicione um em Máquinas → BrowserStack",
+            }
+        }
         const other = [...this.queues.values()].find(
           (q) =>
             (q.status === "running" || q.status === "paused") &&
+            (q.platform ?? "android") === platform &&
             q.appId !== c.input.appId &&
             q.items.some((i) => i.status === "queued" || i.status === "running"),
         )
         if (other)
           return {
             ok: false,
-            message: `A fila "${other.name}" usa outro app. Um app por vez: aguarde, cancele ou use o mesmo app.`,
+            message: `A fila "${other.name}" usa outro ${platform === "ios" ? ".ipa" : "APK"}. Um app por vez: aguarde, cancele ou use o mesmo app.`,
           }
         const project = c.input.project ?? "robot"
         if (!(PROJECT_ENVS[project] as readonly string[]).includes(c.input.env))
@@ -918,11 +971,11 @@ export class Runner {
           if (!cat) return { ok: false, message: `GI-App-Test não encontrado em ${this.cfg.giatDir}` }
           const { queue, missing } = buildQueue(newId("queue"), c.input, new Map(cat.entries.map((e) => [e.id, e])), new Date())
           if (queue.items.length === 0) return { ok: false, message: "Nenhum caso selecionado existe no GI-App-Test" }
-          this.setQueue(queue)
+          this.setQueue(platform === "ios" ? { ...queue, platform } : queue)
           await this.pickActiveApp()
           return {
             ok: true,
-            message: `Fila do GI-App-Test criada com ${queue.items.length} caso(s)${missing.length ? ` (${missing.length} ignorado(s): não existem mais)` : ""}`,
+            message: `Fila ${platform === "ios" ? "de iPhone " : ""}do GI-App-Test criada com ${queue.items.length} caso(s)${missing.length ? ` (${missing.length} ignorado(s): não existem mais)` : ""}`,
             data: { queueId: queue.id, items: queue.items.length, missing },
           }
         }
@@ -1036,12 +1089,13 @@ export class Runner {
           id: nextSlotId(this.bs.slots),
           device: c.device,
           osVersion: c.osVersion,
+          os: c.os ?? "android",
           enabled: true,
         }
         this.bs = { ...this.bs, slots: [...this.bs.slots, slot] }
         await writeJsonAtomic(this.p.browserstack, this.bs)
         this.lastDeviceRefresh = 0
-        return { ok: true, message: `Vaga ${slot.id}: ${c.device} · Android ${c.osVersion}` }
+        return { ok: true, message: `Vaga ${slot.id}: ${slotLabel(slot)}` }
       }
       case "bs_remove_slot": {
         if ([...this.running.values()].some((r) => r.serial === slotKey(c.id)))
@@ -1437,6 +1491,7 @@ export class Runner {
         await fsp.rm(this.p.app(c.appId), { recursive: true, force: true })
         this.appMetaCache.delete(c.appId)
         if (this.activeAppId === c.appId) this.activeAppId = undefined
+        if (this.iosAppId === c.appId) this.iosAppId = undefined
         return { ok: true, message: "App apagado" }
       }
       case "refresh_catalog": {
@@ -1510,6 +1565,7 @@ export class Runner {
     const qemu = await this.ad.farm.qemuPids()
     for (const d of remoteDevices) if (d.globalIndex && d.qemuPid) qemu.set(d.globalIndex, d.qemuPid)
     const meta = await this.appMeta(this.activeAppId)
+    const iosMeta = await this.appMeta(this.iosAppId)
     const busyBySerial = new Map([...this.running.values()].map((r) => [r.serial, r]))
     const now = new Date().toISOString()
     const next = new Map<string, Device>()
@@ -1683,7 +1739,7 @@ export class Runner {
     }
 
     // vagas do BrowserStack (sem adb: prontas quando o APK da fila ativa já está no BrowserStack)
-    for (const d of this.bsDevices(meta, busyBySerial, now)) next.set(d.serial, d)
+    for (const d of this.bsDevices(meta, iosMeta, busyBySerial, now)) next.set(d.serial, d)
 
     // aparelho físico ativado mas desconectado continua visível (e ativado)
     for (const [serial, idx] of this.physical) {
@@ -1749,14 +1805,15 @@ export class Runner {
     // qual APK está em cada celular: o da fila ativa (md5 conferido) ou só o versionCode lido do aparelho
     for (const [serial, d] of next) {
       if (d.appVersionCode === undefined) continue
+      const m = this.slotOs(serial) === "ios" ? iosMeta : meta
       const same =
-        !!meta &&
-        d.appVersionCode === meta.versionCode &&
-        (d.kind === "cloud" || this.apkChecked.get(serial) === meta.id) // BrowserStack: o APK vai pelo próprio md5
+        !!m &&
+        d.appVersionCode === m.versionCode &&
+        (d.kind === "cloud" || this.apkChecked.get(serial) === m.id) // BrowserStack: o app vai pelo próprio md5
       next.set(serial, {
         ...d,
         app: same
-          ? { name: meta.originalName, versionName: meta.versionName, versionCode: meta.versionCode, verified: true }
+          ? { name: m.originalName, versionName: m.versionName, versionCode: m.versionCode, verified: true }
           : { versionCode: d.appVersionCode, verified: false },
       })
     }
@@ -1914,9 +1971,12 @@ export class Runner {
           ![...this.running.values()].some((r) => r.serial === d.serial),
       )
       .filter((d) => !this.breaker.blockedUntil(d.serial))
-      .map((d) => ({ serial: d.serial, index: d.index!, machineId: d.machineId }))
+      .map((d) => ({ serial: d.serial, index: d.index!, machineId: d.machineId, platform: this.slotOs(d.serial) }))
     if (free.length === 0) return
-    const queues = [...this.queues.values()].filter((q) => q.appId === this.activeAppId)
+    // fila Android com o APK ativo; fila de iPhone com o .ipa ativo (o scheduler casa plataforma com celular)
+    const queues = [...this.queues.values()].filter((q) =>
+      q.platform === "ios" ? q.appId === this.iosAppId : q.appId === this.activeAppId,
+    )
     const running = [...this.running.values()].map((r) => {
       const it = this.queues.get(r.queueId)?.items.find((i) => i.id === r.itemId)
       return { queueId: r.queueId, itemId: r.itemId, serial: r.serial, accounts: it?.accounts ?? [] }
@@ -2285,7 +2345,7 @@ export class Runner {
       const meta = await this.appMeta(q.appId)
       const bs = meta ? this.bsEnv(a.serial, q.name, it.name, meta) : {}
       if (!bs.QAFARM_BS_APP) {
-        await fsp.writeFile(path.join(dir, "console.log"), "[fazenda] APK ainda não está no BrowserStack\n")
+        await fsp.writeFile(path.join(dir, "console.log"), "[fazenda] app ainda não está no BrowserStack\n")
         return
       }
       delete env.SYSTEM_PORT
@@ -2296,6 +2356,7 @@ export class Runner {
         GIAT_BS_SECRET: bs.QAFARM_BS_KEY,
         GIAT_BS_DEVICE: bs.QAFARM_BS_DEVICE,
         GIAT_BS_OS: bs.QAFARM_BS_OS,
+        GIAT_BS_PLATFORM: bs.QAFARM_BS_PLATFORM,
         GIAT_BS_BUILD: bs.QAFARM_BS_BUILD,
         GIAT_BS_SESSION: bs.QAFARM_BS_SESSION,
         GIAT_BS_APPIUM_VERSION: this.cfg.bsAppiumVersion,

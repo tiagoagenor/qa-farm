@@ -24,7 +24,7 @@ const leak = Object.keys(process.env).filter((k) => k.startsWith("QAFARM_"))
 // vaga do BrowserStack: sessão "na nuvem" (o id vai para a fazenda marcar o resultado)
 if (process.env.GIAT_BS_APP && process.env.GIAT_SESSION_FILE)
   fs.writeFileSync(process.env.GIAT_SESSION_FILE, JSON.stringify({ sessionId: `fake-giat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }))
-console.log(`▶ GI-App-Test (simulado) ${rel} em ${serial} · ${opt("--env")} · ${process.env.APPIUM_URL} · systemPort ${process.env.SYSTEM_PORT}${process.env.GIAT_BS_APP ? ` · app ${process.env.GIAT_BS_APP} em ${process.env.GIAT_BS_DEVICE} · appium ${process.env.GIAT_BS_APPIUM_VERSION}` : ""}`)
+console.log(`▶ GI-App-Test (simulado) ${rel} em ${serial} · ${opt("--env")} · ${process.env.APPIUM_URL} · systemPort ${process.env.SYSTEM_PORT}${process.env.GIAT_BS_APP ? ` · app ${process.env.GIAT_BS_APP} em ${process.env.GIAT_BS_DEVICE} · appium ${process.env.GIAT_BS_APPIUM_VERSION} · plataforma ${process.env.GIAT_BS_PLATFORM}` : ""}`)
 const speed = Number(process.env.GIAT_FAKE_MS ?? 400)
 setTimeout(() => {
   const fail = rel.includes("FAIL")

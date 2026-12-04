@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { type Project, PROJECT_ENVS, PROJECT_LABEL } from "@/core/giat"
-import type { AppMeta, CatalogEntry, Env } from "@/core/types"
+import type { AppMeta, CatalogEntry, Env, Platform } from "@/core/types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -38,7 +38,12 @@ export function CreateQueueDialog({
   const giat = project === "giat"
   const testIds = entries.map((e) => e.id)
   const router = useRouter()
-  const [apps, setApps] = useState<AppMeta[] | null>(null)
+  const [allApps, setApps] = useState<AppMeta[] | null>(null)
+  // iPhone (BrowserStack) só no GI-App-Test: o projeto Robot é Android
+  const [platform, setPlatform] = useState<Platform>("android")
+  const [iosSlots, setIosSlots] = useState<number | null>(null)
+  const ios = giat && platform === "ios"
+  const apps = allApps?.filter((a) => (a.platform ?? "android") === (ios ? "ios" : "android")) ?? null
   const [name, setName] = useState("")
   const [nameTouched, setNameTouched] = useState(false)
   const [appId, setAppId] = useState("")
@@ -54,12 +59,19 @@ export function CreateQueueDialog({
     if (!open) return
     setNameTouched(false)
     getJson<{ apps: AppMeta[] }>("/api/apps")
-      .then((r) => {
-        setApps(r.apps)
-        setAppId((cur) => cur || r.apps[0]?.id || "")
-      })
+      .then((r) => setApps(r.apps))
       .catch(() => setApps([]))
-  }, [open])
+    if (giat)
+      getJson<{ enabled: boolean; slots: Array<{ os?: string; enabled: boolean }> }>("/api/browserstack")
+        .then((r) => setIosSlots(r.enabled ? r.slots.filter((x) => x.os === "ios" && x.enabled).length : 0))
+        .catch(() => setIosSlots(0))
+  }, [open, giat])
+
+  // app escolhido sempre da plataforma escolhida (troca de Android ↔ iPhone volta ao mais recente dela)
+  useEffect(() => {
+    if (!apps) return
+    if (!apps.some((a) => a.id === appId)) setAppId(apps[0]?.id ?? "")
+  }, [apps, appId])
 
   // nome sugerido: "{versão-build} {pasta}" ou "{versão-build} Fila {data}" — acompanha o APK escolhido
   const app = apps?.find((a) => a.id === appId) ?? null
@@ -69,7 +81,8 @@ export function CreateQueueDialog({
   }, [open, nameTouched, suggested])
 
   const timeoutSec = Math.round(Number(timeoutMin) * 60)
-  const valid = name.trim() && appId && timeoutSec >= 10 && Number.isInteger(Number(retries))
+  const valid =
+    name.trim() && appId && timeoutSec >= 10 && Number.isInteger(Number(retries)) && (!ios || (iosSlots ?? 0) > 0)
 
   async function submit() {
     setSending(true)
@@ -114,7 +127,10 @@ export function CreateQueueDialog({
           <DialogTitle>Criar fila com {testIds.length} caso(s)</DialogTitle>
           <DialogDescription>
             {PROJECT_LABEL[project]} · cada celular livre pega o próximo caso da fila automaticamente.
-            {giat && " Os casos do GI-App-Test rodam nos celulares deste servidor."}
+            {giat &&
+              (ios
+                ? " Os casos rodam só nos iPhones do BrowserStack, com o app .ipa escolhido."
+                : " Os casos do GI-App-Test rodam nos celulares Android da fazenda e do BrowserStack.")}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -131,10 +147,45 @@ export function CreateQueueDialog({
               data-testid="queue-name"
             />
           </div>
+          {giat && (
+            <div className="grid gap-2">
+              <Label>Celulares</Label>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Plataforma">
+                {(
+                  [
+                    ["android", "Android", "Fazenda + BrowserStack · APK"],
+                    ["ios", "iPhone", "BrowserStack · .ipa"],
+                  ] as const
+                ).map(([k, label, hint]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={platform === k}
+                    onClick={() => setPlatform(k)}
+                    data-testid={`queue-platform-${k}`}
+                    className={`grid gap-0.5 rounded-md border p-2 text-left text-sm transition ${platform === k ? "border-primary bg-primary/5 ring-primary ring-1" : "hover:bg-muted"}`}
+                  >
+                    <span className="font-medium">{label}</span>
+                    <span className="text-muted-foreground text-xs">{hint}</span>
+                  </button>
+                ))}
+              </div>
+              {ios && iosSlots === 0 && (
+                <p className="text-destructive text-xs" data-testid="queue-no-iphone">
+                  Nenhum iPhone ativo no BrowserStack. Adicione um em Máquinas → BrowserStack.
+                </p>
+              )}
+            </div>
+          )}
           <div className="grid gap-2">
             <Label>App</Label>
             {apps && apps.length === 0 ? (
-              <p className="text-destructive text-sm">Nenhum APK enviado. Envie um na página Apps.</p>
+              <p className="text-destructive text-sm" data-testid="queue-no-app">
+                {ios
+                  ? "Nenhum app de iPhone (.ipa) enviado. Envie um .ipa na página Apps."
+                  : "Nenhum APK enviado. Envie um na página Apps."}
+              </p>
             ) : (
               <>
                 <Select value={appId} onValueChange={setAppId}>
@@ -143,7 +194,7 @@ export function CreateQueueDialog({
                     data-testid="queue-app"
                     title={app?.originalName}
                   >
-                    <SelectValue placeholder="Escolha o APK">
+                    <SelectValue placeholder={ios ? "Escolha o .ipa" : "Escolha o APK"}>
                       {app ? `${app.versionName} (${app.versionCode})` : null}
                     </SelectValue>
                   </SelectTrigger>

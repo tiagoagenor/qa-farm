@@ -159,6 +159,7 @@ export function fakeBrowserStack(cfg: Config): BrowserStackApi {
       return [
         { device: "Samsung Galaxy S22", os: "android", os_version: "12.0", realMobile: true },
         { device: "Google Pixel 7", os: "android", os_version: "13.0", realMobile: true },
+        { device: "iPhone 15", os: "ios", os_version: "17", realMobile: true },
       ]
     },
     async upload(apkPath, customId) {

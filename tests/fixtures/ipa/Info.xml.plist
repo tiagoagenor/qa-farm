@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.exemplo.app</string>
+	<key>CFBundleShortVersionString</key>
+	<string>7.30.0</string>
+	<key>CFBundleVersion</key>
+	<string>610</string>
+	<key>CFBundleDisplayName</key>
+	<string>Exemplo &amp; Cia</string>
+	<key>MinimumOSVersion</key>
+	<string>15.0</string>
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>iPhoneOS</string>
+	</array>
+	<key>UIRequiresFullScreen</key>
+	<true/>
+	<key>Nested</key>
+	<dict>
+		<key>n</key>
+		<integer>42</integer>
+	</dict>
+</dict>
+</plist>

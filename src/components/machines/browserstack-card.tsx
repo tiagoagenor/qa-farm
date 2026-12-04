@@ -4,6 +4,7 @@ import { Check, ChevronDown, Cloud, Plus, Search, Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { StatusBadge } from "@/components/panel/status-badge"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
@@ -11,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { slotLabel } from "@/core/browserstack"
 import { usePoll } from "@/hooks/use-poll"
 import { sendCommand } from "@/lib/client"
 import { cn } from "@/lib/utils"
@@ -20,7 +22,7 @@ import type { MachinesDto } from "./machine-admin"
 interface BsDto {
   enabled: boolean
   runOn?: string
-  slots: Array<{ id: number; device: string; osVersion: string; enabled: boolean }>
+  slots: Array<{ id: number; device: string; osVersion: string; os?: "android" | "ios"; enabled: boolean }>
   status: {
     updatedAt: string
     configured: boolean
@@ -36,7 +38,7 @@ interface BsDto {
   devices: Array<{ device: string; os: string; os_version: string }>
 }
 
-/** BrowserStack como mais uma fonte de celulares: liga/desliga, vagas (modelo + Android) e uso da conta. */
+/** BrowserStack como mais uma fonte de celulares: liga/desliga, vagas (modelo + Android/iOS) e uso da conta. */
 export function BrowserStackCard() {
   const { data, reload } = usePoll<BsDto>("/api/browserstack", 4000)
   const { data: machines } = usePoll<MachinesDto>("/api/machines", 10_000)
@@ -45,11 +47,13 @@ export function BrowserStackCard() {
   const options = useMemo(
     () =>
       (data?.devices ?? [])
+        .filter((d) => d.os === "android" || d.os === "ios")
         .map((d) => ({
-          value: `${d.device}|${d.os_version}`,
-          label: `${d.device} · Android ${d.os_version}`,
+          value: `${d.os}|${d.device}|${d.os_version}`,
+          label: slotLabel({ device: d.device, osVersion: d.os_version, os: d.os }),
+          os: d.os as "android" | "ios",
         }))
-        .sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
+        .sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { numeric: true })),
     [data?.devices],
   )
 
@@ -158,8 +162,13 @@ export function BrowserStackCard() {
               data-slot={s.id}
             >
               <span className="text-muted-foreground w-10 text-xs">#{s.id}</span>
-              <span className="flex-1">
-                {s.device} · Android {s.osVersion}
+              <span className="flex flex-1 items-center gap-2">
+                {slotLabel(s)}
+                {s.os === "ios" && (
+                  <Badge variant="secondary" data-testid="bs-slot-ios">
+                    iPhone · precisa de .ipa
+                  </Badge>
+                )}
               </span>
               <Label htmlFor={`bs-slot-${s.id}`} className="text-muted-foreground text-xs">
                 Usar nos testes
@@ -190,8 +199,8 @@ export function BrowserStackCard() {
               disabled={busy || !pick}
               data-testid="bs-add-slot"
               onClick={() => {
-                const [device, osVersion] = pick.split("|")
-                void run({ type: "bs_add_slot", device, osVersion })
+                const [os, device, osVersion] = pick.split("|")
+                void run({ type: "bs_add_slot", device, osVersion, os: os === "ios" ? "ios" : "android" })
               }}
             >
               <Plus /> Adicionar vaga
@@ -212,17 +221,19 @@ function ModelPicker({
   value,
   onChange,
 }: {
-  options: Array<{ value: string; label: string }>
+  options: Array<{ value: string; label: string; os: "android" | "ios" }>
   value: string
   onChange: (v: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState("")
+  const [os, setOs] = useState<"all" | "android" | "ios">("all")
   const current = options.find((o) => o.value === value)
   const shown = useMemo(() => {
     const words = fold(filter).split(/\s+/).filter(Boolean)
-    return words.length ? options.filter((o) => words.every((w) => fold(o.label).includes(w))) : options
-  }, [options, filter])
+    const byOs = os === "all" ? options : options.filter((o) => o.os === os)
+    return words.length ? byOs.filter((o) => words.every((w) => fold(o.label).includes(w))) : byOs
+  }, [options, filter, os])
   const choose = (v: string) => {
     onChange(v)
     setOpen(false)
@@ -251,15 +262,37 @@ function ModelPicker({
           <DialogHeader>
             <DialogTitle>Escolher modelo</DialogTitle>
             <DialogDescription>
-              {shown.length} de {options.length} modelo(s) do BrowserStack. Digite para filtrar (ex.: s22 12).
+              {shown.length} de {options.length} modelo(s) do BrowserStack. Digite para filtrar (ex.: s22 12, iphone 15).
+              iPhone só roda fila criada com um app .ipa.
             </DialogDescription>
           </DialogHeader>
+          <div className="flex gap-1" role="group" aria-label="Plataforma">
+            {(
+              [
+                ["all", "Todos"],
+                ["android", "Android"],
+                ["ios", "iPhone"],
+              ] as const
+            ).map(([k, label]) => (
+              <Button
+                key={k}
+                type="button"
+                size="sm"
+                variant={os === k ? "default" : "outline"}
+                aria-pressed={os === k}
+                onClick={() => setOs(k)}
+                data-testid={`bs-os-${k}`}
+              >
+                {label} ({k === "all" ? options.length : options.filter((o) => o.os === k).length})
+              </Button>
+            ))}
+          </div>
           <div className="relative">
             <Search className="text-muted-foreground absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
             <Input
               autoFocus
               className="pl-8"
-              placeholder="Filtrar por modelo ou versão do Android"
+              placeholder="Filtrar por modelo ou versão (Android ou iOS)"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               data-testid="bs-device-filter"
