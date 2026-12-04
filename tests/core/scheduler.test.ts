@@ -213,15 +213,19 @@ describe("schedule", () => {
     ])
   })
 
-  it("GI-App-Test em MOCK só usa celulares do mestre (adb reverse do GI-Mock local)", () => {
+  it("GI-App-Test em MOCK também usa o worker (GI-Mock pelo túnel), nunca o BrowserStack", () => {
     // Arrange
-    const giat = { ...queue([item("A"), item("B")]), id: "q-mock", project: "giat" as const, env: "mock" as const }
-    const livres = [{ ...device("server02:emulator-5554", 101), machineId: "server02" }, device("emulator-5556")]
+    const giat = { ...queue([item("A"), item("B"), item("C")]), id: "q-mock", project: "giat" as const, env: "mock" as const }
+    const livres = [
+      { ...device("server02:emulator-5554", 101), machineId: "server02" },
+      { ...device("browserstack:1", 9001), machineId: "browserstack" },
+      device("emulator-5556"),
+    ]
 
     // Act
     const result = schedule([giat], livres, [])
 
     // Assert
-    expect(result.map((a) => [a.itemId, a.serial])).toEqual([["A", "emulator-5556"]])
+    expect(result.map((a) => a.serial)).toEqual(["server02:emulator-5554", "emulator-5556"])
   })
 })

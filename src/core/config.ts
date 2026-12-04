@@ -57,6 +57,10 @@ export interface Config {
   throttle: ThrottleConfig
   /** projeto GI-App-Test (QA_Automacao_TESTE); o recurso só aparece se existir run.mjs nele */
   giatDir: string
+  /** GI-Mock no mestre (ambiente MOCK do GI-App-Test): porta no host; 0 = sem GI-Mock */
+  gimockPort: number
+  /** porta que o app do flavor de mock chama no celular (localhost:<porta>) */
+  gimockDevicePort: number
 }
 
 function num(v: string | undefined, fallback: number): number {
@@ -110,5 +114,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     health: { ...healthConfigFromEnv(env), memCritMb: num(env.QAFARM_MIN_FREE_MEM_MB, 1500) },
     throttle: throttleConfigFromEnv(env),
     giatDir: env.QAFARM_GIAT_DIR ?? path.join(home, "www/QA_Automacao_TESTE"),
+    gimockPort: num(env.QAFARM_GIMOCK_PORT, 0),
+    gimockDevicePort: num(env.QAFARM_GIMOCK_DEVICE_PORT, 3000),
   }
 }

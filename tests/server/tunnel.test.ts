@@ -30,4 +30,16 @@ describe("túneis SSH do worker", () => {
       b.includes("-L"),
     ]).toEqual([false, true, true, false])
   })
+
+  it("com GI-Mock, o túnel proxy leva a porta dele até o loopback do worker (adb reverse do MOCK)", () => {
+    // Arrange
+    const proxy = new Tunnel({ ...spec, mode: "proxy", gimockPort: 3500 }, () => undefined)
+    const semMock = new Tunnel({ ...spec, mode: "proxy" }, () => undefined)
+
+    // Act
+    const [a, b] = [proxy.args().join(" "), semMock.args().join(" ")]
+
+    // Assert
+    expect([a.includes("-R 127.0.0.1:3500:127.0.0.1:3500"), b.includes("3500")]).toEqual([true, false])
+  })
 })

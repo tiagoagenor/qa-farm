@@ -142,6 +142,7 @@ export class RemoteMachines {
       appiumBasePort: this.cfg.appiumBasePort,
       keyFile: this.keyFile,
       knownHosts: this.knownHosts,
+      gimockPort: this.cfg.gimockPort,
     }
   }
 

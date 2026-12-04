@@ -17,6 +17,8 @@ export interface TunnelSpec {
   knownHosts: string
   /** forward = agente/Appium/adb do worker aqui; proxy = SOCKS no worker saindo pelo mestre (processo à parte) */
   mode?: "forward" | "proxy"
+  /** porta do GI-Mock no mestre (0 = sem): no túnel proxy vira a mesma porta no loopback do worker */
+  gimockPort?: number
 }
 
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000]
@@ -40,6 +42,8 @@ export class Tunnel {
     if (this.spec.mode === "proxy") {
       // processo separado: se a porta do proxy falhar no worker, a conexão com o agente não cai junto
       fw.push("-R", `127.0.0.1:${WORKER_PROXY_PORT}`)
+      // GI-Mock (ambiente MOCK do GI-App-Test): o `adb reverse` do celular do worker cai aqui
+      if (this.spec.gimockPort) fw.push("-R", `127.0.0.1:${this.spec.gimockPort}:127.0.0.1:${this.spec.gimockPort}`)
     } else {
       fw.push("-L", `127.0.0.1:${p.agent}:127.0.0.1:${AGENT_PORT}`)
       for (let g = 1; g <= this.spec.groups; g++)

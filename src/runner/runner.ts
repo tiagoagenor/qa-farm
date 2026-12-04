@@ -9,6 +9,7 @@ import { RUN_OUT, RUN_REPO } from "@/core/agent-protocol"
 import type { Config } from "@/core/config"
 import { newId } from "@/core/ids"
 import {
+  localPorts,
   deviceKey,
   dispatchBudget,
   globalIndex,
@@ -77,7 +78,7 @@ import type { Adapters } from "@/server/adapters"
 import { INSTALL_NEEDS_UNINSTALL_RE } from "@/server/adb"
 import type { Adb } from "@/server/adb"
 import type { AppiumPool } from "@/server/appium"
-import { killGroup } from "@/server/exec"
+import { killGroup, run } from "@/server/exec"
 import { buildGiatCatalog } from "@/server/giat-catalog"
 import { launch } from "@/server/robot"
 import { ProjectGitManager } from "./project-git-manager"
@@ -2070,8 +2071,27 @@ export class Runner {
       "--timeout",
       String(q.options.timeoutSec),
     ]
+    if (q.env === "mock") await this.giatMockReverse(serial, machineId, path.join(dir, "console.log"))
     const spawned = launch(process.execPath, args, env, this.cfg.giatDir, path.join(dir, "console.log"))
     await this.trackAttempt({ q, it, a, index, machineId, n, dir, pgid: spawned.pid, exited: spawned.exited, giat: true })
+  }
+
+  /**
+   * MOCK: a porta do app no celular (localhost:3000) vai para o GI-Mock do mestre. No worker o `adb reverse`
+   * é feito no adb dele pelo túnel e a porta do host chega ao mestre pelo `ssh -R` do túnel proxy.
+   */
+  private async giatMockReverse(serial: string, machineId: string | undefined, consoleFile: string): Promise<void> {
+    const port = this.cfg.gimockPort
+    const note = (m: string) => fsp.appendFile(consoleFile, `[fazenda] ${m}\n`).catch(() => undefined)
+    if (!port) return void (await note("GI-Mock não configurado (QAFARM_GIMOCK_PORT): o app do MOCK não terá mocks"))
+    const m = machineId ? this.remote.get(machineId) : undefined
+    const host = m ? ["-H", "127.0.0.1", "-P", String(localPorts(m.slot).adb)] : []
+    const r = await run(this.cfg.adbBin, [...host, "-s", serial, "reverse", `tcp:${this.cfg.gimockDevicePort}`, `tcp:${port}`], { timeoutMs: 20_000 })
+    await note(
+      r.code === 0
+        ? `GI-Mock: localhost:${this.cfg.gimockDevicePort} do celular → porta ${port} do ${m ? `${m.id} (túnel até o mestre)` : "mestre"}`
+        : `adb reverse para o GI-Mock falhou: ${(r.stderr || r.stdout).trim().slice(0, 300)}`,
+    )
   }
 
   /** Prints citados no --json do run.mjs (só de dentro do projeto) vão para a pasta da tentativa. */

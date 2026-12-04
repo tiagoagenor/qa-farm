@@ -95,6 +95,14 @@ start_screen() { # tela ao vivo (scrcpy no painel); se cair, o resto do painel s
   echo $! > "$RUN/screen.pid"
 }
 
+start_gimock() { # GI-Mock (ambiente MOCK do GI-App-Test): só se QAFARM_GIMOCK_DIR estiver no .env
+  [ -n "${QAFARM_GIMOCK_DIR:-}" ] && [ -f "$QAFARM_GIMOCK_DIR/server.js" ] || return 0
+  alive "$RUN/gimock.pid" "server.js" && return 0
+  log "subindo GI-Mock (porta ${QAFARM_GIMOCK_PORT:-?})"
+  # roda com o .env do próprio GI-Mock (porta, Mongo, segredo), sem as variáveis do QA Farm
+  ( cd "$QAFARM_GIMOCK_DIR" && setsid nohup env -i HOME="$HOME" PATH="$PATH" NODE_ENV=production node server.js >> "$LOGS/gimock.log" 2>&1 < /dev/null 9>&- & echo $! > "$RUN/gimock.pid" )
+}
+
 stop_one() { # $1 = pidfile
   local pid; pid=$(cat "$1" 2>/dev/null) || return 0
   [ -n "$pid" ] || return 0
@@ -108,12 +116,15 @@ status() {
   alive "$RUN/web.pid" "next-server|next start" && echo "web:    rodando (pid $(cat "$RUN/web.pid"), porta $PORT)" || echo "web:    parado"
   alive "$RUN/runner.pid" "runner.mjs" && echo "runner: rodando (pid $(cat "$RUN/runner.pid"), heartbeat há $(runner_heartbeat_age)s)" || echo "runner: parado"
   alive "$RUN/screen.pid" "screen.mjs" && echo "tela:   rodando (pid $(cat "$RUN/screen.pid"), porta ${QAFARM_SCREEN_PORT:-3001})" || echo "tela:   parado"
+  [ -n "${QAFARM_GIMOCK_DIR:-}" ] || return 0
+  alive "$RUN/gimock.pid" "server.js" && echo "gimock: rodando (pid $(cat "$RUN/gimock.pid"), porta ${QAFARM_GIMOCK_PORT:-?})" || echo "gimock: parado"
 }
 
 case "${1:-start}" in
-  start) rotate_logs; start_web; start_runner; start_screen ;;
+  start) rotate_logs; start_web; start_runner; start_screen; start_gimock ;;
   stop) stop_one "$RUN/screen.pid"; stop_one "$RUN/runner.pid"; stop_one "$RUN/web.pid"; log "parado" ;;
-  restart) stop_one "$RUN/screen.pid"; stop_one "$RUN/runner.pid"; stop_one "$RUN/web.pid"; start_web; start_runner; start_screen; log "reiniciado" ;;
+  restart) stop_one "$RUN/screen.pid"; stop_one "$RUN/runner.pid"; stop_one "$RUN/web.pid"; start_web; start_runner; start_screen; start_gimock; log "reiniciado" ;;
+  restart-gimock) stop_one "$RUN/gimock.pid"; start_gimock ;;
   status) status ;;
-  *) echo "Uso: $0 start|stop|restart|status" >&2; exit 1 ;;
+  *) echo "Uso: $0 start|stop|restart|restart-gimock|status" >&2; exit 1 ;;
 esac
