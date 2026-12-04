@@ -100,7 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <SidebarProvider>
-      <Sidebar collapsible="icon">
+      <Sidebar collapsible="icon" className="print:hidden">
         <SidebarHeader>
           <div className="flex items-center gap-2 px-2 py-1.5">
             <div className="bg-primary text-primary-foreground grid size-8 shrink-0 place-items-center rounded-md text-sm font-bold">QA</div>
@@ -153,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </SidebarFooter>
       </Sidebar>
       <SidebarInset className="min-w-0">
-        <header className="bg-background/95 sticky top-0 z-10 flex h-12 items-center gap-2 border-b px-4 backdrop-blur">
+        <header className="bg-background/95 sticky top-0 z-10 flex h-12 print:hidden items-center gap-2 border-b px-4 backdrop-blur">
           <SidebarTrigger />
           <div className="text-muted-foreground ml-auto flex items-center gap-3 text-xs">
             {overview?.runner.farmJob && <span>Fazenda: {overview.runner.farmJob.command}…</span>}

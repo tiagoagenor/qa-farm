@@ -1,6 +1,6 @@
 "use client"
 
-import { Trash2 } from "lucide-react"
+import { FileBarChart, Trash2 } from "lucide-react"
 import Link from "next/link"
 import { useState } from "react"
 
@@ -189,8 +189,11 @@ export function QueueList() {
                     <Link href={`/filas/${q.id}`} className="font-medium hover:underline">
                       {q.name}
                     </Link>
-                    <div className="text-muted-foreground text-xs">
+                    <div className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
                       {formatDateTime(q.createdAt)} · {q.total} caso(s) · {q.project === "giat" ? `GI-App-Test · ${q.env.toUpperCase()}` : q.env}
+                      <Link href={`/filas/${q.id}/relatorio`} className="inline-flex items-center gap-0.5 underline-offset-2 hover:underline" data-testid="queue-report-link">
+                        <FileBarChart className="size-3" /> relatório
+                      </Link>
                     </div>
                   </TableCell>
                   <TableCell>

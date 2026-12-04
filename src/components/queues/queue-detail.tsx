@@ -1,23 +1,6 @@
 "use client"
 
-import {
-  ArrowLeft,
-  ChevronDown,
-  ChevronRight,
-  ChevronsDownUp,
-  ChevronsUpDown,
-  Columns3,
-  ExternalLink,
-  FileCode2,
-  Folder,
-  FolderOpen,
-  FolderTree,
-  List,
-  Pause,
-  Play,
-  RotateCcw,
-  Square,
-} from "lucide-react"
+import { ArrowLeft, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns3, ExternalLink, FileBarChart, FileCode2, Folder, FolderOpen, FolderTree, List, Pause, Play, RotateCcw, Square } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Fragment, useMemo, useState } from "react"
@@ -503,6 +486,11 @@ export function QueueDetail({ id }: { id: string }) {
         description={`${q.project === "giat" ? "GI-App-Test · " : ""}Criada ${formatDateTime(q.createdAt)} · ambiente ${q.project === "giat" ? q.env.toUpperCase() : q.env} · timeout ${formatDuration(q.options.timeoutSec)} · ${q.options.retries} tentativa(s) extra(s) · ${q.project === "giat" ? "" : `esperas ${formatFactor(q.options.waitFactor)} · `}${q.options.closeAppAfter === false ? "app fica aberto ao fim do caso" : "fecha o app ao fim de cada caso"}${q.project === "giat" ? "" : ` · ${q.options.allowSameAccount ? "mesma conta em vários celulares" : "uma conta por vez"}`}`}
         actions={
           <>
+            <Button variant="outline" asChild>
+              <Link href={`/filas/${q.id}/relatorio`} data-testid="open-report">
+                <FileBarChart /> Relatório
+              </Link>
+            </Button>
             {q.status === "running" && (
               <Button
                 variant="outline"
