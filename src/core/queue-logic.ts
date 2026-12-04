@@ -1,4 +1,5 @@
 import type {
+  Attempt,
   AttemptStatus,
   CatalogEntry,
   CreateQueueInput,
@@ -160,6 +161,75 @@ export interface QueueSummary {
   maxDurationSec: number | null
   startedAt?: string
   lastEndedAt?: string
+  /** celulares diferentes que rodaram casos desta fila */
+  devicesUsed: number
+  /** máximo de celulares rodando casos desta fila ao mesmo tempo */
+  peakParallel: number
+}
+
+/** Máximo de tentativas simultâneas (fim antes de início no mesmo instante; sem fim = ainda rodando). */
+export function peakParallel(intervals: Array<{ start: number; end: number | null }>): number {
+  const ev: Array<[number, number]> = []
+  for (const i of intervals) {
+    ev.push([i.start, 1])
+    if (i.end !== null) ev.push([i.end, -1])
+  }
+  ev.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  let cur = 0
+  let peak = 0
+  for (const [, d] of ev) {
+    cur += d
+    peak = Math.max(peak, cur)
+  }
+  return peak
+}
+
+export interface DeviceUsage {
+  /** serial na fazenda ("server02:emulator-5554", "browserstack:3", serial do físico) */
+  serial: string
+  machine: string
+  device: string | null
+  attempts: number
+  passed: number
+  failed: number
+  other: number
+  tests: Array<{ itemId: string; name: string; n: number; status: Attempt["status"]; startedAt: string; durationSec: number | null }>
+}
+
+/** Quem rodou o quê: cada celular usado na fila e as tentativas dele (mais usado primeiro). */
+export function deviceUsage(queue: Queue): DeviceUsage[] {
+  const by = new Map<string, DeviceUsage>()
+  for (const it of queue.items)
+    for (const a of it.attempts) {
+      const u =
+        by.get(a.serial) ??
+        ({
+          serial: a.serial,
+          machine: a.serial.startsWith("browserstack:") ? "BrowserStack" : (a.machineId ?? "mestre"),
+          device: null,
+          attempts: 0,
+          passed: 0,
+          failed: 0,
+          other: 0,
+          tests: [],
+        } satisfies DeviceUsage)
+      if (a.device) u.device = a.device
+      u.attempts++
+      if (a.status === "passed") u.passed++
+      else if (a.status === "failed" || a.status === "timeout") u.failed++
+      else if (a.status !== "running") u.other++
+      u.tests.push({
+        itemId: it.id,
+        name: it.name,
+        n: a.n,
+        status: a.status,
+        startedAt: a.startedAt,
+        durationSec: a.endedAt ? (Date.parse(a.endedAt) - Date.parse(a.startedAt)) / 1000 : null,
+      })
+      by.set(a.serial, u)
+    }
+  for (const u of by.values()) u.tests.sort((x, y) => x.startedAt.localeCompare(y.startedAt))
+  return [...by.values()].sort((x, y) => y.attempts - x.attempts || x.serial.localeCompare(y.serial))
 }
 
 export function summarize(queue: Queue): QueueSummary {
@@ -172,9 +242,13 @@ export function summarize(queue: Queue): QueueSummary {
   const durations: number[] = []
   let startedAt: string | undefined
   let lastEndedAt: string | undefined
+  const serials = new Set<string>()
+  const intervals: Array<{ start: number; end: number | null }> = []
   for (const it of queue.items) {
     counts[it.status] += 1
     for (const a of it.attempts) {
+      serials.add(a.serial)
+      intervals.push({ start: Date.parse(a.startedAt), end: a.endedAt ? Date.parse(a.endedAt) : a.status === "running" ? null : Date.parse(a.startedAt) })
       if (!startedAt || a.startedAt < startedAt) startedAt = a.startedAt
       if (a.endedAt) {
         if (!lastEndedAt || a.endedAt > lastEndedAt) lastEndedAt = a.endedAt
@@ -196,6 +270,8 @@ export function summarize(queue: Queue): QueueSummary {
     maxDurationSec: durations.length ? Math.max(...durations) : null,
     startedAt,
     lastEndedAt,
+    devicesUsed: serials.size,
+    peakParallel: peakParallel(intervals),
   }
 }
 

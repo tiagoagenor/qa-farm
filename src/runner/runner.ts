@@ -143,6 +143,12 @@ export const ERROR_DIALOG_RE =
   /Application Not Responding|Application Error|isn.t responding|has stopped|keeps stopping/i
 const DESIRED_RETRY_MS = 5 * 60_000
 
+/** Nome do celular gravado em cada tentativa (o serial sozinho não diz o modelo). */
+function deviceLabel(d: Device | undefined): string | undefined {
+  if (!d) return undefined
+  return d.kind === "physical" ? (d.model ?? d.name) : d.name
+}
+
 export class Runner {
   private readonly p: ReturnType<typeof dataPaths>
   private queues = new Map<string, Queue>()
@@ -2221,6 +2227,7 @@ export class Runner {
                   dir: relDir,
                   pgid: pgid || undefined,
                   machineId,
+                  device: deviceLabel(this.devices.get(a.serial)),
                   robotOn: host,
                 },
               ],

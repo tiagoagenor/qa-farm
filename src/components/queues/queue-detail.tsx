@@ -62,6 +62,7 @@ import { LiveScreenDialog, type ScreenInfo } from "@/components/devices/live-scr
 import { ScreenDialog } from "@/components/devices/screen-dialog"
 
 import { ScreenshotViewer } from "./screenshot-viewer"
+import { DevicesUsed } from "./devices-used"
 import { ItemSheet } from "./item-sheet"
 import { DeleteQueueButton, elapsedRange, ResultBar } from "./queue-list"
 import type { QueueDetailDto } from "./types"
@@ -573,7 +574,7 @@ export function QueueDetail({ id }: { id: string }) {
         <Stat label="Total" value={s.total} />
       </div>
 
-      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
         <Stat
           label="Tempo total"
           value={formatDuration(
@@ -585,6 +586,7 @@ export function QueueDetail({ id }: { id: string }) {
         <Stat label="Tempo médio por caso" value={formatDuration(s.avgDurationSec, true)} testId="time-avg" />
         <Stat label="Caso mais rápido" value={formatDuration(s.minDurationSec, true)} testId="time-min" />
         <Stat label="Caso mais lento" value={formatDuration(s.maxDurationSec, true)} testId="time-max" />
+        <Stat label="Celulares em paralelo (máx.)" value={s.peakParallel} testId="devices-peak" />
       </div>
 
       <Card className="mb-4 py-4">
@@ -600,6 +602,8 @@ export function QueueDetail({ id }: { id: string }) {
           <ResultBar s={s} />
         </CardContent>
       </Card>
+
+      <DevicesUsed queue={q} peak={s.peakParallel} onOpenItem={setOpenItem} />
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <Tabs value={tab} onValueChange={setTab}>

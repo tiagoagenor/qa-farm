@@ -91,6 +91,8 @@ export const AttemptSchema = z.object({
   teardownMessage: z.string().optional(),
   dir: z.string(), // relativo a runs/
   machineId: z.string().optional(), // máquina do celular (ausente = mestre)
+  /** nome do celular quando o caso rodou (farm-01, modelo do físico, modelo do BrowserStack) */
+  device: z.string().optional(),
   pgid: z.number().int().optional(),
   /** máquina onde o robot rodou (ausente = mestre) */
   robotOn: z.string().optional(),

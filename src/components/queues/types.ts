@@ -20,6 +20,8 @@ export interface QueueSummaryDto {
   startedAt?: string
   lastEndedAt?: string
   minTheoreticalSec: number
+  devicesUsed: number
+  peakParallel: number
 }
 
 export interface QueueDetailDto {
