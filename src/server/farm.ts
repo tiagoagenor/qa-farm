@@ -11,7 +11,7 @@ import { isAlive, sleep } from "./exec"
 import { readWorld, updateWorld } from "./fake-world"
 
 export type FarmOp =
-  | { kind: "start"; count: number; profile?: EmulatorProfile }
+  | { kind: "start"; count: number; profile?: EmulatorProfile; profiles?: Record<string, EmulatorProfile> }
   | { kind: "startOne"; index: number; profile?: EmulatorProfile }
   | { kind: "stopOne"; index: number }
   | { kind: "stopAll" }
@@ -72,6 +72,13 @@ export function realFarm(cfg: Config, timeoutMs = 20 * 60_000): Farm {
           ...(profile
             ? { LCD_WIDTH: String(profile.lcdWidth), LCD_HEIGHT: String(profile.lcdHeight), LCD_DENSITY: String(profile.lcdDensity) }
             : {}),
+          // celulares com perfil próprio (o script lê PROFILE_<índice>)
+          ...Object.fromEntries(
+            Object.entries(op.kind === "start" ? (op.profiles ?? {}) : {}).map(([i, p]) => [
+              `PROFILE_${Number(i)}`,
+              `${p.ramMb},${p.lcdWidth},${p.lcdHeight},${p.lcdDensity}`,
+            ]),
+          ),
         },
         detached: true,
       })
@@ -136,7 +143,7 @@ export function fakeFarm(cfg: Config): Farm {
       await fsp.appendFile(logFile, `\n=== ${new Date().toISOString()} [fake] ${describeOp(op)}\n`)
       await sleep(200)
       await updateWorld(dir, (w) => {
-        if (op.kind === "start") for (let i = 1; i <= op.count; i++) add(w, i, op.profile)
+        if (op.kind === "start") for (let i = 1; i <= op.count; i++) add(w, i, op.profiles?.[String(i)] ?? op.profile)
         if (op.kind === "startOne") add(w, op.index, op.profile)
         if (op.kind === "stopOne") w.devices = w.devices.filter((d) => d.serial !== serialFromIndex(op.index))
         if (op.kind === "stopAll") w.devices = w.devices.filter((d) => d.kind !== "emulator")

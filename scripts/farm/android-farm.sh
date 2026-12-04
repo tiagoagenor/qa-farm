@@ -170,8 +170,19 @@ cmd_setup() {
   }
 }
 
+# Perfil próprio de um celular (o painel passa PROFILE_<índice>="ram,largura,altura,densidade"). Chamada
+# depois de "local RAM_MB=... LCD_*=..." na função: muda só as cópias locais daquele celular.
+load_profile() {  # $1 = índice
+  local var="PROFILE_$1" v
+  v="${!var:-}"
+  [[ "$v" =~ ^([0-9]+),([0-9]+),([0-9]+),([0-9]+)$ ]] || return 0
+  RAM_MB=${BASH_REMATCH[1]}; LCD_WIDTH=${BASH_REMATCH[2]}; LCD_HEIGHT=${BASH_REMATCH[3]}; LCD_DENSITY=${BASH_REMATCH[4]}
+}
+
 # ----------------------------------------------------------------- create ---
 create_avd() {  # $1 = índice
+  local RAM_MB="$RAM_MB" LCD_WIDTH="$LCD_WIDTH" LCD_HEIGHT="$LCD_HEIGHT" LCD_DENSITY="$LCD_DENSITY"
+  load_profile "$1"
   local name; name=$(avd_name "$1")
   local cfg="$ANDROID_AVD_HOME/$name.avd/config.ini"
   if [ ! -f "$cfg" ]; then
@@ -214,6 +225,8 @@ user_scopes_ok() {
 
 # ------------------------------------------------------------------ start ---
 launch_one() {  # $1 = índice
+  local RAM_MB="$RAM_MB" LCD_WIDTH="$LCD_WIDTH" LCD_HEIGHT="$LCD_HEIGHT" LCD_DENSITY="$LCD_DENSITY"
+  load_profile "$1"
   local i=$1 name port log
   name=$(avd_name "$i"); port=$(con_port "$i"); log="$LOG_DIR/$name.log"
   if is_running "$i"; then info "$name já está rodando ($(serial "$i"))"; return 0; fi

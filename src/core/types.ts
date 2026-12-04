@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-import { EmulatorProfileSchema } from "./emulator-profile"
+import { DeviceSpecsSchema, EmulatorProfileSchema } from "./emulator-profile"
 import { ProjectSchema } from "./giat"
 import { BranchNameSchema } from "./project-git"
 
@@ -177,6 +177,8 @@ export const DeviceSchema = z.object({
   note: z.string().optional(),
   updatedAt: z.string(),
   machineId: z.string().optional(), // máquina (ausente = mestre)
+  /** tela e memória lidas do próprio celular */
+  specs: DeviceSpecsSchema.nullable().optional(),
 })
 export type Device = z.infer<typeof DeviceSchema>
 
@@ -268,7 +270,9 @@ export const CommandSchema = z.discriminatedUnion("type", [
     type: z.literal("set_emulator_profile"),
     /** ausente = servidor mestre */
     machineId: z.string().optional(),
-    profile: EmulatorProfileSchema,
+    /** um celular só (serial da tela, ex.: "server02:emulator-5556"); profile null = volta ao padrão da máquina */
+    serial: z.string().min(1).max(100).optional(),
+    profile: EmulatorProfileSchema.nullable(),
     /** desliga e liga de novo os emuladores da máquina para o perfil valer já */
     restart: z.boolean().optional(),
   }),

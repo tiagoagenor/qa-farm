@@ -6,7 +6,14 @@ import { useEffect, useState } from "react"
 import { type Project, PROJECT_ENVS, PROJECT_LABEL } from "@/core/giat"
 import type { AppMeta, CatalogEntry, Env } from "@/core/types"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -69,8 +76,28 @@ export function CreateQueueDialog({
     const res = await sendCommand({
       type: "create_queue",
       input: giat
-        ? { name: name.trim(), appId, env, project, timeoutSec, retries: Number(retries), closeAppAfter, allowSameAccount: true, testIds }
-        : { name: name.trim(), appId, env, timeoutSec, retries: Number(retries), closeAppAfter, allowSameAccount, waitFactor: Number(waitFactor), testIds },
+        ? {
+            name: name.trim(),
+            appId,
+            env,
+            project,
+            timeoutSec,
+            retries: Number(retries),
+            closeAppAfter,
+            allowSameAccount: true,
+            testIds,
+          }
+        : {
+            name: name.trim(),
+            appId,
+            env,
+            timeoutSec,
+            retries: Number(retries),
+            closeAppAfter,
+            allowSameAccount,
+            waitFactor: Number(waitFactor),
+            testIds,
+          },
     })
     setSending(false)
     if (res?.ok && res.data?.queueId) {
@@ -109,18 +136,41 @@ export function CreateQueueDialog({
             {apps && apps.length === 0 ? (
               <p className="text-destructive text-sm">Nenhum APK enviado. Envie um na página Apps.</p>
             ) : (
-              <Select value={appId} onValueChange={setAppId}>
-                <SelectTrigger data-testid="queue-app">
-                  <SelectValue placeholder="Escolha o APK" />
-                </SelectTrigger>
-                <SelectContent>
-                  {(apps ?? []).map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {a.versionName} ({a.versionCode}) · {a.originalName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <>
+                <Select value={appId} onValueChange={setAppId}>
+                  <SelectTrigger
+                    className="w-full min-w-0 [&>span]:truncate"
+                    data-testid="queue-app"
+                    title={app?.originalName}
+                  >
+                    <SelectValue placeholder="Escolha o APK">
+                      {app ? `${app.versionName} (${app.versionCode})` : null}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent className="max-w-[min(36rem,calc(100vw-2rem))]">
+                    {(apps ?? []).map((a) => (
+                      <SelectItem
+                        key={a.id}
+                        value={a.id}
+                        textValue={`${a.versionName} (${a.versionCode}) · ${a.originalName}`}
+                        className="items-start"
+                      >
+                        <span className="grid min-w-0 gap-0.5 whitespace-normal">
+                          <span className="font-medium">
+                            {a.versionName} ({a.versionCode})
+                          </span>
+                          <span className="text-muted-foreground text-xs break-all">{a.originalName}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {app && (
+                  <p className="text-muted-foreground text-xs break-all" data-testid="queue-app-file">
+                    {app.originalName}
+                  </p>
+                )}
+              </>
             )}
           </div>
           <div className="grid grid-cols-3 gap-3">
@@ -141,7 +191,14 @@ export function CreateQueueDialog({
             </div>
             <div className="grid gap-2">
               <Label htmlFor="q-timeout">Timeout (min)</Label>
-              <Input id="q-timeout" type="number" min={0.2} step={0.5} value={timeoutMin} onChange={(e) => setTimeoutMin(e.target.value)} />
+              <Input
+                id="q-timeout"
+                type="number"
+                min={0.2}
+                step={0.5}
+                value={timeoutMin}
+                onChange={(e) => setTimeoutMin(e.target.value)}
+              />
             </div>
             <div className="grid gap-2">
               <Label>Tentativas extras</Label>
@@ -160,53 +217,61 @@ export function CreateQueueDialog({
             </div>
           </div>
           {!giat && (
-          <>
-          <div className="flex items-start justify-between gap-4 rounded-md border p-3">
-            <div className="grid gap-1">
-              <Label>Esperas do teste</Label>
-              <p className="text-muted-foreground text-xs">
-                Multiplica os tempos de espera do projeto (TIMEOUT_S, TIMEOUT, TIMEOUT_M, TIMEOUT_L…). Emulador é mais lento que o
-                aparelho físico; o teste só espera mais quando o elemento realmente demora.
-              </p>
-            </div>
-            <Select value={waitFactor} onValueChange={setWaitFactor}>
-              <SelectTrigger className="w-24" data-testid="queue-wait-factor">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {WAIT_FACTORS.map((f) => (
-                  <SelectItem key={f} value={String(f)}>
-                    {formatFactor(f)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-start justify-between gap-4 rounded-md border p-3">
-            <div className="grid gap-1">
-              <Label htmlFor="q-same-account">Usar vários celulares com a mesma conta</Label>
-              <p className="text-muted-foreground text-xs">
-                Os casos saem em sequência para qualquer celular livre, mesmo usando a mesma conta (cada caso faz o próprio
-                login). Desligue se o app derrubar a sessão quando a conta entra em outro aparelho.
-              </p>
-            </div>
-            <Switch
-              id="q-same-account"
-              checked={allowSameAccount}
-              onCheckedChange={setAllowSameAccount}
-              data-testid="queue-same-account"
-            />
-          </div>
-          </>
+            <>
+              <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+                <div className="grid gap-1">
+                  <Label>Esperas do teste</Label>
+                  <p className="text-muted-foreground text-xs">
+                    Multiplica os tempos de espera do projeto (TIMEOUT_S, TIMEOUT, TIMEOUT_M, TIMEOUT_L…).
+                    Emulador é mais lento que o aparelho físico; o teste só espera mais quando o elemento
+                    realmente demora.
+                  </p>
+                </div>
+                <Select value={waitFactor} onValueChange={setWaitFactor}>
+                  <SelectTrigger className="w-24" data-testid="queue-wait-factor">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WAIT_FACTORS.map((f) => (
+                      <SelectItem key={f} value={String(f)}>
+                        {formatFactor(f)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+                <div className="grid gap-1">
+                  <Label htmlFor="q-same-account">Usar vários celulares com a mesma conta</Label>
+                  <p className="text-muted-foreground text-xs">
+                    Os casos saem em sequência para qualquer celular livre, mesmo usando a mesma conta (cada
+                    caso faz o próprio login). Desligue se o app derrubar a sessão quando a conta entra em
+                    outro aparelho.
+                  </p>
+                </div>
+                <Switch
+                  id="q-same-account"
+                  checked={allowSameAccount}
+                  onCheckedChange={setAllowSameAccount}
+                  data-testid="queue-same-account"
+                />
+              </div>
+            </>
           )}
           <div className="flex items-start justify-between gap-4 rounded-md border p-3">
             <div className="grid gap-1">
               <Label htmlFor="q-close-app">Fechar o app ao terminar cada caso</Label>
               <p className="text-muted-foreground text-xs">
-                Evita que o app fique aberto (tocando vídeo) no celular parado, gastando CPU e memória do servidor.
+                Evita que o app fique aberto (tocando vídeo) no celular parado, gastando CPU e memória do
+                servidor.
               </p>
             </div>
-            <Switch id="q-close-app" checked={closeAppAfter} onCheckedChange={setCloseAppAfter} data-testid="queue-close-app" />
+            <Switch
+              id="q-close-app"
+              checked={closeAppAfter}
+              onCheckedChange={setCloseAppAfter}
+              data-testid="queue-close-app"
+            />
           </div>
         </div>
         <DialogFooter>

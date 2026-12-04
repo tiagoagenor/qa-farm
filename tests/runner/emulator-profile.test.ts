@@ -71,4 +71,32 @@ describe("memória e tela dos emuladores por máquina", () => {
     // Assert
     expect([busy.ok, busy.message.includes("casos rodando"), bad.ok]).toEqual([false, true, false])
   })
+
+  it("um celular com perfil próprio: só ele muda ao reiniciar; voltar ao padrão da máquina; a tela real aparece no celular", async () => {
+    // Arrange
+    h = await makeHarness({ emulators: 0 })
+    await h.command({ type: "start_devices", count: 2 })
+    await h.tickUntil(async () => (await h!.readyCount()) >= 2 || undefined)
+
+    // Act
+    const set = await h.command({ type: "set_emulator_profile", serial: "emulator-5556", profile: BIG, restart: true })
+    await h.tickUntil(async () => {
+      const d = h!.runner.snapshotForTests().devices.find((x) => x.serial === "emulator-5556")
+      return (d?.state === "ready" && d.specs?.width === 1080) || undefined
+    }, 30_000)
+    const devs = h.runner.snapshotForTests().devices.map((d) => [d.serial, d.specs?.width, d.specs?.ramMb])
+    const back = await h.command({ type: "set_emulator_profile", serial: "emulator-5556", profile: null })
+    const file = JSON.parse(await (await import("node:fs/promises")).readFile(h.p.emulatorProfiles, "utf8"))
+
+    // Assert
+    expect([set.ok, devs, back.ok, file.devices]).toEqual([
+      true,
+      [
+        ["emulator-5554", 720, 2048],
+        ["emulator-5556", 1080, 4096],
+      ],
+      true,
+      {},
+    ])
+  })
 })

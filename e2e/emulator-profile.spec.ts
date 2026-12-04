@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { command, login } from "./helpers"
+import { command, ensureDevices, login } from "./helpers"
 
 test.beforeEach(async ({ page }) => {
   await login(page)
@@ -42,3 +42,27 @@ test("valores fora do permitido não deixam salvar", async ({ page }) => {
   await expect(dialog.getByRole("alert")).toBeVisible()
   await expect(dialog.getByTestId("emulator-profile-save")).toBeDisabled()
 })
+
+test("um celular só: perfil próprio aparece no cartão e volta ao padrão da máquina", async ({ page }) => {
+  // Arrange
+  await ensureDevices(page.request, 2)
+  await page.goto("/celulares")
+  const card = page.locator('[data-testid="device-card"][data-serial="emulator-5556"]')
+  await expect(card.getByTestId("device-specs")).toContainText("720×1600", { timeout: 20_000 })
+
+  // Act
+  await card.getByRole("button", { name: /Ações de/ }).click()
+  await page.getByTestId("device-profile-open").click()
+  const dialog = page.getByTestId("emulator-profile-dialog")
+  await dialog.getByTestId("emulator-profile-inherit").click()
+  await dialog.getByTestId("emulator-profile-screen").click()
+  await page.getByRole("option", { name: /1080 × 2400/ }).click()
+  await dialog.getByTestId("emulator-profile-save").click()
+
+  // Assert
+  await expect(card.getByTestId("device-specs")).toContainText("perfil próprio")
+  await expect(card.getByTestId("device-specs")).toContainText("reinicie para aplicar")
+  await command(page.request, { type: "set_emulator_profile", serial: "emulator-5556", profile: null })
+  await expect(card.getByTestId("device-specs")).not.toContainText("perfil próprio")
+})
+

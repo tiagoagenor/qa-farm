@@ -11,7 +11,12 @@ export const AGENT_PROTOCOL = 1
 export const PROTOCOL_HEADER = "x-qafarm-protocol"
 
 export const FarmOpSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("start"), count: z.number().int().min(1).max(18), profile: EmulatorProfileSchema.optional() }),
+  z.object({
+    kind: z.literal("start"),
+    count: z.number().int().min(1).max(18),
+    profile: EmulatorProfileSchema.optional(),
+    profiles: z.record(z.string().regex(/^\d{1,2}$/), EmulatorProfileSchema).optional(),
+  }),
   z.object({ kind: z.literal("startOne"), index: z.number().int().min(1).max(99), profile: EmulatorProfileSchema.optional() }),
   z.object({ kind: z.literal("stopOne"), index: z.number().int().min(1).max(99) }),
   z.object({ kind: z.literal("stopAll") }),

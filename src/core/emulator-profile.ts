@@ -18,7 +18,30 @@ export const DEFAULT_EMULATOR_PROFILE: EmulatorProfile = { ramMb: 2048, lcdWidth
 /** Memória extra do emulador no servidor além da do Android (renderizador de tela + buffers). */
 export const EMULATOR_HOST_OVERHEAD_MB = 1900
 
-export const EmulatorProfilesSchema = z.object({ profiles: z.record(z.string(), EmulatorProfileSchema).default({}) })
+export const EmulatorProfilesSchema = z.object({
+  /** padrão de cada máquina (id da máquina → perfil) */
+  profiles: z.record(z.string(), EmulatorProfileSchema).default({}),
+  /** celular com perfil próprio: "<máquina>:<índice local>" → perfil */
+  devices: z.record(z.string(), EmulatorProfileSchema).default({}),
+})
+
+/** Tela e memória lidas do próprio celular (wm size, wm density, MemTotal). */
+export const DeviceSpecsSchema = z.object({
+  width: z.number().int(),
+  height: z.number().int(),
+  density: z.number().int(),
+  ramMb: z.number().int(),
+})
+export type DeviceSpecs = z.infer<typeof DeviceSpecsSchema>
+
+/** Saída de "wm size; wm density; grep MemTotal /proc/meminfo" → specs (null se não deu para ler). */
+export function parseDeviceSpecs(text: string): DeviceSpecs | null {
+  const size = /Override size:\s*(\d+)x(\d+)/.exec(text) ?? /Physical size:\s*(\d+)x(\d+)/.exec(text)
+  const dens = /Override density:\s*(\d+)/.exec(text) ?? /Physical density:\s*(\d+)/.exec(text)
+  const mem = /MemTotal:\s*(\d+)\s*kB/.exec(text)
+  if (!size || !dens) return null
+  return { width: Number(size[1]), height: Number(size[2]), density: Number(dens[1]), ramMb: mem ? Math.round(Number(mem[1]) / 1024) : 0 }
+}
 
 export const SCREEN_PRESETS: Array<{ label: string; lcdWidth: number; lcdHeight: number; lcdDensity: number }> = [
   { label: "720 × 1600 · 320 dpi (padrão da fazenda)", lcdWidth: 720, lcdHeight: 1600, lcdDensity: 320 },

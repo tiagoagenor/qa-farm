@@ -11,7 +11,7 @@ export async function GET() {
   const { cfg, p } = ctx()
   const [state, profiles] = await Promise.all([
     devicesState(),
-    readJson(p.emulatorProfiles, EmulatorProfilesSchema, { profiles: {} }),
+    readJson(p.emulatorProfiles, EmulatorProfilesSchema, { profiles: {}, devices: {} }),
   ])
-  return json({ ...state, masterId: cfg.machineId, profiles: profiles.profiles }, noStore)
+  return json({ ...state, masterId: cfg.machineId, profiles: profiles.profiles, deviceProfiles: profiles.devices }, noStore)
 }

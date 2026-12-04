@@ -33,7 +33,7 @@ import {
 } from "@/core/browserstack"
 import { InfraBreaker } from "@/core/infra-breaker"
 import { stepThrottle, throttleRoom, type ThrottleState } from "@/core/cpu-throttle"
-import { EmulatorProfilesSchema, type EmulatorProfile, profileLabel } from "@/core/emulator-profile"
+import { DEFAULT_EMULATOR_PROFILE, type DeviceSpecs, type EmulatorProfile, EmulatorProfilesSchema, parseDeviceSpecs, profileLabel } from "@/core/emulator-profile"
 import { classifyGiat, type GiatJsonResult, giatEnv, parseEnvFile, PROJECT_ENVS } from "@/core/giat"
 import { evaluateHealth, type HealthResult, type HealthState } from "@/core/health"
 import { type HostSample, MetricsFileSchema, MetricsHistory } from "@/core/metrics"
@@ -80,8 +80,10 @@ import { INSTALL_NEEDS_UNINSTALL_RE } from "@/server/adb"
 import type { Adb } from "@/server/adb"
 import type { AppiumPool } from "@/server/appium"
 import { killGroup, run } from "@/server/exec"
+import { readWorld } from "@/server/fake-world"
 import { buildGiatCatalog } from "@/server/giat-catalog"
 import { launch } from "@/server/robot"
+import { withProfiles } from "./profiles"
 import { ProjectGitManager } from "./project-git-manager"
 import type { FarmOp } from "@/server/farm"
 import { describeOp } from "@/server/farm"
@@ -174,7 +176,10 @@ export class Runner {
   private lastBrakeLog = 0
   private throttle: ThrottleState = { cap: null }
   private giatCatalog: Catalog | null = null
-  private emulatorProfiles: Record<string, EmulatorProfile> = {}
+  private emulatorProfiles: { profiles: Record<string, EmulatorProfile>; devices: Record<string, EmulatorProfile> } = { profiles: {}, devices: {} }
+  /** tela e memória lidas de cada celular (chave: serial + pid do qemu, para reler depois de religar) */
+  private specs = new Map<string, { key: string; specs: DeviceSpecs | null }>()
+  private specsReading = new Set<string>()
   private lastDeviceRefresh = 0
   private adbRaw = ""
   private catalog: Catalog | null = null
@@ -254,7 +259,7 @@ export class Runner {
     this.adb = routedAdb(ad.adb, this.remote)
     this.appium = routedAppium(ad.appium, this.remote)
     this.remote.onReboot = (id) => this.forgetMachine(id)
-    this.remote.profileOf = (id) => this.emulatorProfiles[id]
+    this.remote.profileOf = (id) => this.profilesFor(id)
     this.remote.onOpDone = (id, op) => {
       const m = this.remote.get(id)
       if (m && op.kind === "startOne") this.maintenance.delete(globalIndex(m.slot, op.index))
@@ -352,7 +357,7 @@ export class Runner {
     this.physical = new Map(
       Object.entries((await readJson(this.p.physical, PhysicalStateSchema, { enabled: {} })).enabled),
     )
-    this.emulatorProfiles = (await readJson(this.p.emulatorProfiles, EmulatorProfilesSchema, { profiles: {} })).profiles
+    this.emulatorProfiles = await readJson(this.p.emulatorProfiles, EmulatorProfilesSchema, { profiles: {}, devices: {} })
     this.disabledEmulators = new Set(
       (await readJson(this.p.emulatorsDisabled, EmulatorsDisabledSchema, { disabled: [] })).disabled,
     )
@@ -752,6 +757,50 @@ export class Runner {
     return this.withProject(() => this.ad.snapshots.ensure())
   }
 
+  private deviceProfileKey(machineId: string | undefined, index: number): string {
+    return `${machineId ?? this.cfg.machineId}:${machineId ? splitIndex(index).local : index}`
+  }
+
+  /** Perfil padrão da máquina e os dos celulares dela com perfil próprio (índice local → perfil). */
+  private profilesFor(machineId: string): { profile?: EmulatorProfile; devices: Record<string, EmulatorProfile> } {
+    const prefix = `${machineId}:`
+    return {
+      profile: this.emulatorProfiles.profiles[machineId],
+      devices: Object.fromEntries(
+        Object.entries(this.emulatorProfiles.devices)
+          .filter(([k]) => k.startsWith(prefix))
+          .map(([k, p]) => [k.slice(prefix.length), p]),
+      ),
+    }
+  }
+
+  /**
+   * Tela e memória reais de cada celular ligado, lidas uma vez por boot (wm size, wm density, MemTotal). No worker
+   * o adb daqui fala com o adb de lá pelo túnel.
+   */
+  private readSpecs(d: Device): void {
+    if (d.kind === "cloud" || d.adbState !== "device" || (d.state !== "ready" && d.state !== "busy")) return
+    const key = `${d.serial}|${d.qemuPid ?? ""}`
+    if (this.specs.get(d.serial)?.key === key || this.specsReading.has(d.serial)) return
+    this.specsReading.add(d.serial)
+    void (async () => {
+      let specs: DeviceSpecs | null = null
+      if (this.cfg.fake) {
+        const w = await readWorld(this.cfg.dataDir).catch(() => null)
+        const fd = w?.devices.find((x) => x.serial === (d.machineId ? d.serial.slice(d.machineId.length + 1) : d.serial))
+        const p = fd?.profile ?? (fd?.kind === "physical" ? { ramMb: 3891, lcdWidth: 1080, lcdHeight: 2340, lcdDensity: 450 } : DEFAULT_EMULATOR_PROFILE)
+        specs = { width: p.lcdWidth, height: p.lcdHeight, density: p.lcdDensity, ramMb: p.ramMb }
+      } else {
+        const m = d.machineId ? this.remote.get(d.machineId) : undefined
+        const host = m ? ["-H", "127.0.0.1", "-P", String(localPorts(m.slot).adb)] : []
+        const serial = m ? parseDeviceKey(d.serial, this.remote.ids()).serial : d.serial
+        const r = await run(this.cfg.adbBin, [...host, "-s", serial, "shell", "wm size; wm density; grep MemTotal /proc/meminfo"], { timeoutMs: 15_000 }).catch(() => null)
+        specs = r && r.code === 0 ? parseDeviceSpecs(r.stdout) : null
+      }
+      if (specs) this.specs.set(d.serial, { key, specs })
+    })().finally(() => this.specsReading.delete(d.serial))
+  }
+
   private giatPresent(): boolean {
     return fs.existsSync(path.join(this.cfg.giatDir, "run.mjs"))
   }
@@ -1097,14 +1146,32 @@ export class Runner {
         return { ok: true, message: `Ligando ${c.count} celular(es)` }
       }
       case "set_emulator_profile": {
+        // um celular só: perfil próprio (ou volta ao padrão da máquina) e, se pedido, reinicia só ele
+        if (c.serial) {
+          const d = this.devices.get(c.serial)
+          if (!d || d.kind !== "emulator" || !d.index) return { ok: false, message: "Só emuladores da fazenda têm perfil próprio" }
+          const key = this.deviceProfileKey(d.machineId, d.index)
+          const devices = { ...this.emulatorProfiles.devices }
+          if (c.profile) devices[key] = c.profile
+          else delete devices[key]
+          this.emulatorProfiles = { ...this.emulatorProfiles, devices }
+          await writeJsonAtomic(this.p.emulatorProfiles, this.emulatorProfiles)
+          const desc = c.profile ? profileLabel(c.profile) : "padrão da máquina"
+          if (!c.restart) return { ok: true, message: `${c.serial}: ${desc} — vale quando ele religar` }
+          if ([...this.running.values()].some((r) => r.serial === c.serial))
+            return { ok: true, message: `${c.serial}: ${desc} salvo; não reiniciei porque ele está rodando um caso` }
+          this.restartDevice(d.index, "novo perfil de memória e tela")
+          return { ok: true, message: `${c.serial}: ${desc} — reiniciando` }
+        }
+        if (!c.profile) return { ok: false, message: "Informe o perfil da máquina" }
         const id = c.machineId && c.machineId !== this.cfg.machineId ? c.machineId : this.cfg.machineId
         const m = id === this.cfg.machineId ? null : this.remote.get(id)
         if (id !== this.cfg.machineId && !m) return { ok: false, message: "Máquina não encontrada" }
         const name = m?.name ?? this.cfg.machineId
         if (c.restart && [...this.running.values()].some((r) => (r.machineId ?? this.cfg.machineId) === id && !r.cloud))
           return { ok: false, message: `Há casos rodando em ${name}. Salve sem reiniciar ou aguarde terminarem.` }
-        this.emulatorProfiles = { ...this.emulatorProfiles, [id]: c.profile }
-        await writeJsonAtomic(this.p.emulatorProfiles, { profiles: this.emulatorProfiles })
+        this.emulatorProfiles = { ...this.emulatorProfiles, profiles: { ...this.emulatorProfiles.profiles, [id]: c.profile } }
+        await writeJsonAtomic(this.p.emulatorProfiles, this.emulatorProfiles)
         const desc = profileLabel(c.profile)
         if (!c.restart) return { ok: true, message: `${name}: ${desc} — vale para os emuladores ligados a partir de agora` }
         if (m) {
@@ -1582,6 +1649,12 @@ export class Runner {
         })
       }
     }
+    // tela e memória reais (lidas uma vez por boot de cada celular)
+    for (const [serial, d] of next) {
+      this.readSpecs(d)
+      const sp = this.specs.get(serial)
+      if (sp && sp.key === `${serial}|${d.qemuPid ?? ""}`) next.set(serial, { ...d, specs: sp.specs })
+    }
     // pausados pelo disjuntor aparecem com a explicação (e não recebem casos no despacho)
     for (const [serial, d] of next) {
       const until = this.breaker.blockedUntil(serial)
@@ -1654,10 +1727,8 @@ export class Runner {
 
   private processFarmOps(): void {
     if (this.farmBusy || this.farmOps.length === 0) return
-    const queued = this.farmOps.shift()!
-    // perfil do servidor mestre (memória e tela) vale para todo emulador que ele liga
-    const profile = this.emulatorProfiles[this.cfg.machineId]
-    const op: FarmOp = profile && (queued.kind === "start" || queued.kind === "startOne") ? { ...queued, profile } : queued
+    // perfil do servidor mestre (memória e tela) e dos celulares com perfil próprio
+    const op: FarmOp = withProfiles(this.farmOps.shift()!, this.profilesFor(this.cfg.machineId))
     this.farmBusy = true
     this.farmJob = { command: describeOp(op), startedAt: new Date().toISOString() }
     this.log(`fazenda: ${describeOp(op)}`)
@@ -2427,3 +2498,4 @@ function giatResults(raw: string | undefined): GiatJsonResult[] {
     return []
   }
 }
+

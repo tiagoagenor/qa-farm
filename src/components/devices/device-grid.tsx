@@ -1,6 +1,6 @@
 "use client"
 
-import { Camera, ChevronDown, MonitorPlay, MoreVertical, Power, RotateCw } from "lucide-react"
+import { Camera, ChevronDown, MonitorPlay, MoreVertical, Power, RotateCw, Settings2 } from "lucide-react"
 import Link from "next/link"
 import { useState } from "react"
 
@@ -51,7 +51,19 @@ interface DevicesDto {
   activeAppId: string | null
   masterId: string
   profiles: Record<string, EmulatorProfile>
+  deviceProfiles: Record<string, EmulatorProfile>
 }
+
+/** "server02:emulator-5556" → "server02:2"; "emulator-5554" → "<mestre>:1" (chave do perfil próprio) */
+function deviceProfileKey(d: Device, masterId: string): string | null {
+  if (d.kind !== "emulator") return null
+  const local = d.machineId ? d.serial.slice(d.machineId.length + 1) : d.serial
+  const port = Number(/^emulator-(\d+)$/.exec(local)?.[1])
+  if (!port) return null
+  return `${d.machineId ?? masterId}:${(port - 5554) / 2 + 1}`
+}
+
+const gb = (mb: number) => `${(Math.round((mb / 1024) * 2) / 2).toString().replace(".", ",")} GB`
 
 interface MachineGroup {
   id: string
@@ -174,7 +186,14 @@ export function DeviceGrid() {
   const { data: screenInfo } = usePoll<ScreenInfo>("/api/screen", 10_000)
   const liveOn = !!screenInfo?.alive && screenInfo.max > 0
   const [busy, setBusy] = useState(false)
+  const [profileSerial, setProfileSerial] = useState<string | null>(null)
   const devices = data?.devices ?? []
+  const masterId = data?.masterId ?? ""
+  const machineProfile = (d: Device) => data?.profiles?.[d.machineId ?? masterId]
+  const ownProfile = (d: Device) => {
+    const k = deviceProfileKey(d, masterId)
+    return k ? data?.deviceProfiles?.[k] : undefined
+  }
   const emulators = devices.filter((d) => d.kind === "emulator")
   const physicalOn = devices.filter((d) => d.kind === "physical" && d.enabled).length
 
@@ -217,6 +236,12 @@ export function DeviceGrid() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem
+                  onSelect={() => setProfileSerial(d.serial)}
+                  data-testid="device-profile-open"
+                >
+                  <Settings2 /> Memória e tela deste celular
+                </DropdownMenuItem>
+                <DropdownMenuItem
                   disabled={d.state === "busy"}
                   onClick={() => run({ type: "restart_device", serial: d.serial })}
                 >
@@ -228,6 +253,15 @@ export function DeviceGrid() {
         </div>
       </CardHeader>
       <CardContent className="grid gap-2 px-4 text-xs">
+        <DeviceSpecsLine
+          d={d}
+          target={
+            d.kind === "emulator"
+              ? (ownProfile(d) ?? machineProfile(d) ?? DEFAULT_EMULATOR_PROFILE)
+              : undefined
+          }
+          own={!!ownProfile(d)}
+        />
         {(d.kind === "physical" || d.kind === "emulator" || d.kind === "cloud") && (
           <div className="bg-muted/40 flex items-center justify-between gap-3 rounded-md border px-3 py-2">
             <div className="grid gap-0.5">
@@ -474,7 +508,59 @@ export function DeviceGrid() {
         </CollapsibleContent>
       </Collapsible>
       <ScreenDialog serial={screen} onClose={() => setScreen(null)} />
+      {profileSerial &&
+        (() => {
+          const d = devices.find((x) => x.serial === profileSerial)
+          if (!d) return null
+          return (
+            <EmulatorProfileDialog
+              key={profileSerial}
+              serial={d.serial}
+              name={d.machineId ? `${d.serial} (${d.name})` : `${d.serial} (${d.name})`}
+              open
+              onOpenChange={(o) => !o && setProfileSerial(null)}
+              hasOverride={!!ownProfile(d)}
+              machineDefault={machineProfile(d)}
+              current={ownProfile(d) ?? machineProfile(d)}
+              emulators={1}
+              memAvailableMb={metricsById.get(d.machineId ?? masterId)?.sample?.memAvailableMb}
+              disabled={busy}
+              onSaved={() => void reload()}
+            />
+          )
+        })()}
       <LiveScreenDialog serial={live} onClose={() => setLive(null)} />
     </div>
+  )
+}
+
+/** Tela e memória reais do celular; avisa quando ele tem perfil próprio ou quando a configuração nova espera reiniciar. */
+function DeviceSpecsLine({ d, target, own }: { d: Device; target?: EmulatorProfile; own: boolean }) {
+  const s = d.specs
+  if (!s && !target) return null
+  const pending =
+    !!s &&
+    !!target &&
+    (s.width !== target.lcdWidth ||
+      s.height !== target.lcdHeight ||
+      s.density !== target.lcdDensity ||
+      Math.abs(s.ramMb - target.ramMb) > 512)
+  return (
+    <p
+      className="text-muted-foreground mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px]"
+      data-testid="device-specs"
+    >
+      <span className="tabular-nums">
+        {s
+          ? `${s.width}×${s.height} · ${s.density} dpi · ${s.ramMb ? gb(s.ramMb) : "—"}`
+          : "lendo a configuração…"}
+      </span>
+      {own && <span className="rounded border px-1 text-[10px]">perfil próprio</span>}
+      {pending && target && (
+        <span className="text-amber-700 dark:text-amber-400" title={`Configurado: ${profileLabel(target)}`}>
+          · reinicie para aplicar
+        </span>
+      )}
+    </p>
   )
 }
