@@ -1796,6 +1796,11 @@ export class Runner {
         }
         this.appVersions.set(serial, await this.adb.versionCode(serial, meta.package))
       })
+      .catch((e: Error) => {
+        // agente do worker reiniciando / celular caiu no meio: relê a versão no próximo ciclo e tenta de novo
+        this.log(`instalação em ${serial} interrompida: ${e.message}`)
+        this.appVersions.delete(serial)
+      })
       .finally(() => this.installing.delete(serial))
   }
 

@@ -26,6 +26,9 @@ async function main() {
     releaseLock(lock)
     process.exit(0)
   }
+  // promessa esquecida sem catch não pode derrubar o runner (mataria todos os casos rodando e deixaria túneis
+  // ssh órfãos): registra e segue
+  process.on("unhandledRejection", (e) => console.error("[runner] erro não tratado (seguindo):", e))
   process.on("SIGTERM", () => void stop("SIGTERM"))
   process.on("SIGINT", () => void stop("SIGINT"))
 
