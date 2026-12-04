@@ -205,7 +205,7 @@ export function deviceUsage(queue: Queue): DeviceUsage[] {
         by.get(a.serial) ??
         ({
           serial: a.serial,
-          machine: a.serial.startsWith("browserstack:") ? "BrowserStack" : (a.machineId ?? "mestre"),
+          machine: a.serial.startsWith("browserstack:") ? "BrowserStack" : (a.machineId ?? "server01"), // mesmo nome do relatório
           device: null,
           attempts: 0,
           passed: 0,

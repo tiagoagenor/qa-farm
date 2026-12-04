@@ -48,7 +48,7 @@ describe("celulares usados na fila", () => {
       s.peakParallel,
     ]).toEqual([
       [
-        ["emulator-5554", "mestre", "farm-01", 2, 1, 1, 0, ["A", "B"]],
+        ["emulator-5554", "server01", "farm-01", 2, 1, 1, 0, ["A", "B"]],
         ["browserstack:2", "BrowserStack", "Samsung Galaxy S22", 1, 0, 0, 0, ["C"]],
         ["server02:emulator-5554", "server02", "farm-01", 1, 0, 0, 1, ["A"]],
       ],
