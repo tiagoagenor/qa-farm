@@ -56,9 +56,13 @@ export function schedule(queues: Queue[], freeDevices: FreeDevice[], running: Ru
   for (const q of ordered) {
     if (free.length === 0) break
     // GI-App-Test roda em todos: mestre, workers (Appium pelo túnel) e BrowserStack (sessão na nuvem).
-    // Fila de iPhone (.ipa) só nas vagas de iPhone; fila Android nunca nelas.
-    const platform = q.platform ?? "android"
-    const eligible = (d: FreeDevice) => (d.platform ?? "android") === platform
+    // Fila de iPhone (.ipa) só nas vagas de iPhone; fila Android nunca nelas; fila "Android + iPhone" no próximo
+    // celular livre de qualquer um (ou, com cada caso nas duas, o item já diz a plataforma).
+    const qp = q.platform ?? "android"
+    const okFor = (it: Item) => {
+      const want = it.platform ?? (qp === "both" ? null : qp)
+      return (d: FreeDevice) => want === null || (d.platform ?? "android") === want
+    }
     const shared = q.options.allowSameAccount === true
     const pending = pendingByAccount(q.items)
     const candidates = q.items
@@ -67,7 +71,9 @@ export function schedule(queues: Queue[], freeDevices: FreeDevice[], running: Ru
       .sort((a, b) => b.weight - a.weight || a.pos - b.pos)
 
     for (const { it } of candidates) {
-      if (!free.some(eligible)) break
+      if (free.length === 0) break
+      const eligible = okFor(it)
+      if (!free.some(eligible)) continue
       if (!shared && it.accounts.some((a) => locked.has(a))) continue
 
       const used = new Set(it.attempts.map((a) => a.serial))

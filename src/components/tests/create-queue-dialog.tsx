@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { type Project, PROJECT_ENVS, PROJECT_LABEL } from "@/core/giat"
-import type { AppMeta, CatalogEntry, Env, Platform } from "@/core/types"
+import type { AppMeta, CatalogEntry, Env, QueuePlatform, Spread } from "@/core/types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -40,13 +40,21 @@ export function CreateQueueDialog({
   const router = useRouter()
   const [allApps, setApps] = useState<AppMeta[] | null>(null)
   // iPhone (BrowserStack) só no GI-App-Test: o projeto Robot é Android
-  const [platform, setPlatform] = useState<Platform>("android")
+  const [platformPick, setPlatform] = useState<QueuePlatform | null>(null) // null = ainda não escolhido (padrão)
+  const [spread, setSpread] = useState<Spread>("next")
   const [iosSlots, setIosSlots] = useState<number | null>(null)
-  const ios = giat && platform === "ios"
-  const apps = allApps?.filter((a) => (a.platform ?? "android") === (ios ? "ios" : "android")) ?? null
+  const apks = allApps?.filter((a) => (a.platform ?? "android") === "android") ?? null
+  const ipas = allApps?.filter((a) => a.platform === "ios") ?? null
+  // padrão: Android + iPhone quando dá (há .ipa e iPhone ativo); senão, Android
+  const platform: QueuePlatform = !giat
+    ? "android"
+    : (platformPick ?? (ipas?.length && (iosSlots ?? 0) > 0 ? "both" : "android"))
+  const useApk = platform !== "ios"
+  const useIpa = platform !== "android"
   const [name, setName] = useState("")
   const [nameTouched, setNameTouched] = useState(false)
-  const [appId, setAppId] = useState("")
+  const [apkId, setApkId] = useState("")
+  const [ipaId, setIpaId] = useState("")
   const [env, setEnv] = useState<Env>("hml")
   const [timeoutMin, setTimeoutMin] = useState("15")
   const [retries, setRetries] = useState("0")
@@ -58,6 +66,7 @@ export function CreateQueueDialog({
   useEffect(() => {
     if (!open) return
     setNameTouched(false)
+    setPlatform(null)
     getJson<{ apps: AppMeta[] }>("/api/apps")
       .then((r) => setApps(r.apps))
       .catch(() => setApps([]))
@@ -67,14 +76,15 @@ export function CreateQueueDialog({
         .catch(() => setIosSlots(0))
   }, [open, giat])
 
-  // app escolhido sempre da plataforma escolhida (troca de Android ↔ iPhone volta ao mais recente dela)
+  // começa no app mais recente de cada plataforma
   useEffect(() => {
-    if (!apps) return
-    if (!apps.some((a) => a.id === appId)) setAppId(apps[0]?.id ?? "")
-  }, [apps, appId])
+    if (apks && !apks.some((a) => a.id === apkId)) setApkId(apks[0]?.id ?? "")
+    if (ipas && !ipas.some((a) => a.id === ipaId)) setIpaId(ipas[0]?.id ?? "")
+  }, [apks, ipas, apkId, ipaId])
 
-  // nome sugerido: "{versão-build} {pasta}" ou "{versão-build} Fila {data}" — acompanha o APK escolhido
-  const app = apps?.find((a) => a.id === appId) ?? null
+  const appId = useApk ? apkId : ipaId
+  // nome sugerido: "{versão-build} {pasta}" ou "{versão-build} Fila {data}" — acompanha o app escolhido
+  const app = allApps?.find((a) => a.id === appId) ?? null
   const suggested = defaultQueueName(app, entries)
   useEffect(() => {
     if (open && !nameTouched) setName(suggested)
@@ -82,7 +92,11 @@ export function CreateQueueDialog({
 
   const timeoutSec = Math.round(Number(timeoutMin) * 60)
   const valid =
-    name.trim() && appId && timeoutSec >= 10 && Number.isInteger(Number(retries)) && (!ios || (iosSlots ?? 0) > 0)
+    name.trim() &&
+    (!useApk || apkId) &&
+    (!useIpa || (ipaId && (iosSlots ?? 0) > 0)) &&
+    timeoutSec >= 10 &&
+    Number.isInteger(Number(retries))
 
   async function submit() {
     setSending(true)
@@ -94,6 +108,8 @@ export function CreateQueueDialog({
             appId,
             env,
             project,
+            platform,
+            ...(platform === "both" ? { iosAppId: ipaId, spread } : {}),
             timeoutSec,
             retries: Number(retries),
             closeAppAfter,
@@ -128,9 +144,11 @@ export function CreateQueueDialog({
           <DialogDescription>
             {PROJECT_LABEL[project]} · cada celular livre pega o próximo caso da fila automaticamente.
             {giat &&
-              (ios
-                ? " Os casos rodam só nos iPhones do BrowserStack, com o app .ipa escolhido."
-                : " Os casos do GI-App-Test rodam nos celulares Android da fazenda e do BrowserStack.")}
+              (platform === "ios"
+                ? " Os casos rodam só nos iPhones do BrowserStack, com o .ipa escolhido."
+                : platform === "both"
+                  ? " Android (fazenda + BrowserStack) e iPhone (BrowserStack) ao mesmo tempo."
+                  : " Os casos rodam nos celulares Android da fazenda e do BrowserStack.")}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
@@ -150,11 +168,12 @@ export function CreateQueueDialog({
           {giat && (
             <div className="grid gap-2">
               <Label>Celulares</Label>
-              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Plataforma">
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Plataforma">
                 {(
                   [
-                    ["android", "Android", "Fazenda + BrowserStack · APK"],
-                    ["ios", "iPhone", "BrowserStack · .ipa"],
+                    ["android", "Só Android", "Fazenda + BrowserStack · APK"],
+                    ["ios", "Só iPhone", "BrowserStack · .ipa"],
+                    ["both", "Android + iPhone", "APK e .ipa juntos"],
                   ] as const
                 ).map(([k, label, hint]) => (
                   <button
@@ -171,59 +190,61 @@ export function CreateQueueDialog({
                   </button>
                 ))}
               </div>
-              {ios && iosSlots === 0 && (
+              {useIpa && iosSlots === 0 && (
                 <p className="text-destructive text-xs" data-testid="queue-no-iphone">
                   Nenhum iPhone ativo no BrowserStack. Adicione um em Máquinas → BrowserStack.
                 </p>
               )}
             </div>
           )}
-          <div className="grid gap-2">
-            <Label>App</Label>
-            {apps && apps.length === 0 ? (
-              <p className="text-destructive text-sm" data-testid="queue-no-app">
-                {ios
-                  ? "Nenhum app de iPhone (.ipa) enviado. Envie um .ipa na página Apps."
-                  : "Nenhum APK enviado. Envie um na página Apps."}
-              </p>
-            ) : (
-              <>
-                <Select value={appId} onValueChange={setAppId}>
-                  <SelectTrigger
-                    className="w-full min-w-0 [&>span]:truncate"
-                    data-testid="queue-app"
-                    title={app?.originalName}
+          {useApk && (
+            <AppPicker
+              label={useIpa ? "APK (Android)" : "App"}
+              apps={apks}
+              value={apkId}
+              onChange={setApkId}
+              empty="Nenhum APK enviado. Envie um na página Apps."
+              placeholder="Escolha o APK"
+              testid="queue-app"
+            />
+          )}
+          {useIpa && (
+            <AppPicker
+              label={useApk ? ".ipa (iPhone)" : "App"}
+              apps={ipas}
+              value={ipaId}
+              onChange={setIpaId}
+              empty="Nenhum app de iPhone (.ipa) enviado. Envie um .ipa na página Apps."
+              placeholder="Escolha o .ipa"
+              testid={useApk ? "queue-ipa" : "queue-app"}
+            />
+          )}
+          {platform === "both" && (
+            <div className="grid gap-2">
+              <Label>Como dividir os casos</Label>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Como dividir os casos">
+                {(
+                  [
+                    ["next", "Próximo celular livre", "Cada caso roda uma vez, no primeiro celular livre (Android ou iPhone)"],
+                    ["each", "Cada caso nos dois", "O mesmo caso roda no Android e no iPhone"],
+                  ] as const
+                ).map(([k, label, hint]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={spread === k}
+                    onClick={() => setSpread(k)}
+                    data-testid={`queue-spread-${k}`}
+                    className={`grid gap-0.5 rounded-md border p-2 text-left text-sm transition ${spread === k ? "border-primary bg-primary/5 ring-primary ring-1" : "hover:bg-muted"}`}
                   >
-                    <SelectValue placeholder={ios ? "Escolha o .ipa" : "Escolha o APK"}>
-                      {app ? `${app.versionName} (${app.versionCode})` : null}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent className="max-w-[min(36rem,calc(100vw-2rem))]">
-                    {(apps ?? []).map((a) => (
-                      <SelectItem
-                        key={a.id}
-                        value={a.id}
-                        textValue={`${a.versionName} (${a.versionCode}) · ${a.originalName}`}
-                        className="items-start"
-                      >
-                        <span className="grid min-w-0 gap-0.5 whitespace-normal">
-                          <span className="font-medium">
-                            {a.versionName} ({a.versionCode})
-                          </span>
-                          <span className="text-muted-foreground text-xs break-all">{a.originalName}</span>
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {app && (
-                  <p className="text-muted-foreground text-xs break-all" data-testid="queue-app-file">
-                    {app.originalName}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
+                    <span className="font-medium">{label}</span>
+                    <span className="text-muted-foreground text-xs">{hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="grid grid-cols-3 gap-3">
             <div className="grid gap-2">
               <Label>Ambiente</Label>
@@ -335,5 +356,66 @@ export function CreateQueueDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Escolha do app (APK ou .ipa) com o nome do arquivo embaixo. */
+function AppPicker({
+  label,
+  apps,
+  value,
+  onChange,
+  empty,
+  placeholder,
+  testid,
+}: {
+  label: string
+  apps: AppMeta[] | null
+  value: string
+  onChange: (id: string) => void
+  empty: string
+  placeholder: string
+  testid: string
+}) {
+  const app = apps?.find((a) => a.id === value) ?? null
+  return (
+    <div className="grid gap-2">
+      <Label>{label}</Label>
+      {apps && apps.length === 0 ? (
+        <p className="text-destructive text-sm" data-testid={`${testid}-empty`}>
+          {empty}
+        </p>
+      ) : (
+        <>
+          <Select value={value} onValueChange={onChange}>
+            <SelectTrigger className="w-full min-w-0 [&>span]:truncate" data-testid={testid} title={app?.originalName}>
+              <SelectValue placeholder={placeholder}>{app ? `${app.versionName} (${app.versionCode})` : null}</SelectValue>
+            </SelectTrigger>
+            <SelectContent className="max-w-[min(36rem,calc(100vw-2rem))]">
+              {(apps ?? []).map((a) => (
+                <SelectItem
+                  key={a.id}
+                  value={a.id}
+                  textValue={`${a.versionName} (${a.versionCode}) · ${a.originalName}`}
+                  className="items-start"
+                >
+                  <span className="grid min-w-0 gap-0.5 whitespace-normal">
+                    <span className="font-medium">
+                      {a.versionName} ({a.versionCode})
+                    </span>
+                    <span className="text-muted-foreground text-xs break-all">{a.originalName}</span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {app && (
+            <p className="text-muted-foreground text-xs break-all" data-testid={`${testid}-file`}>
+              {app.originalName}
+            </p>
+          )}
+        </>
+      )}
+    </div>
   )
 }

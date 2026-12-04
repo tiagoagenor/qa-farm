@@ -4,7 +4,7 @@ import path from "node:path"
 import { expect, test } from "@playwright/test"
 
 import { makeZip } from "../tests/fixtures/ipa/make-zip"
-import { command, ensureApp, login, tmpFile } from "./helpers"
+import { command, ensureApp, ensureDevices, login, tmpFile } from "./helpers"
 
 test.beforeEach(async ({ page }) => {
   await login(page)
@@ -66,6 +66,41 @@ test("iPhone no BrowserStack: envia o .ipa, adiciona o iPhone pelo modal e a fil
   }
   const serials = new Set(body.queue!.items.flatMap((i) => i.attempts.map((a) => a.serial)))
   expect([body.queue!.platform, [...serials]]).toEqual(["ios", ["browserstack:1"]])
+})
+
+test("Android + iPhone é o padrão com .ipa e iPhone ativo; próximo celular livre usa os dois", async ({ page }) => {
+  // Arrange
+  await ensureDevices(page.request, 2)
+  await ensureApp(page.request)
+  const up = await page.request.post(`/api/upload?name=${encodeURIComponent(path.basename(ipaFile()))}`, {
+    headers: { "Content-Type": "application/octet-stream" },
+    data: fs.readFileSync(ipaFile()),
+  })
+  expect([201, 409]).toContain(up.status())
+  await command(page.request, { type: "bs_add_slot", device: "iPhone 15", osVersion: "17", os: "ios" })
+  await command(page.request, { type: "bs_set_enabled", enabled: true })
+  await page.goto("/testes?projeto=giat")
+  await expect(page.getByTestId("tree-folder")).toHaveCount(3, { timeout: 20_000 })
+  await page.getByTestId("select-visible").click()
+  await page.getByTestId("open-create-queue").click()
+
+  // Act
+  await expect(page.getByTestId("queue-platform-both")).toHaveAttribute("aria-checked", "true", { timeout: 10_000 })
+  await expect(page.getByTestId("queue-app")).toBeVisible()
+  await expect(page.getByTestId("queue-ipa")).toBeVisible()
+  await expect(page.getByTestId("queue-spread-next")).toHaveAttribute("aria-checked", "true")
+  await page.getByTestId("create-queue-submit").click()
+
+  // Assert
+  await expect(page).toHaveURL(/\/filas\/queue_/, { timeout: 30_000 })
+  await expect(page.getByText(/Android \+ iPhone \(próximo celular livre\)/)).toBeVisible()
+  await expect(page.getByTestId("queue-progress")).toContainText(/[3-5] de 5 concluído/, { timeout: 120_000 })
+  const id = page.url().split("/filas/")[1]
+  const body = (await (await page.request.get(`/api/queues/${id}`)).json()) as {
+    queue: { platform?: string; items: Array<{ attempts: Array<{ serial: string }> }> }
+  }
+  await command(page.request, { type: "cancel_queue", queueId: id })
+  expect([body.queue.platform, body.queue.items.length]).toEqual(["both", 5])
 })
 
 test("criar fila de iPhone sem iPhone ativo avisa e não deixa criar", async ({ page }) => {

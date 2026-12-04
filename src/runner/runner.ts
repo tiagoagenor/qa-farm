@@ -758,14 +758,15 @@ export class Runner {
    */
   private async pickActiveApp(): Promise<void> {
     // iPhone: o .ipa da fila de iPhone ativa mais antiga (sem fila ativa, nenhum: não há o que pré-instalar)
-    this.iosAppId = [...this.queues.values()]
+    const iosQ = [...this.queues.values()]
       .filter(
         (q) =>
-          q.platform === "ios" &&
+          this.appFor(q, "ios") &&
           (q.status === "running" || q.status === "paused") &&
           q.items.some((i) => i.status === "queued" || i.status === "running"),
       )
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]?.appId
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]
+    this.iosAppId = iosQ ? this.appFor(iosQ, "ios") : undefined
     const androidQueues = [...this.queues.values()].filter((q) => q.platform !== "ios")
     const active = androidQueues
       .filter(
@@ -788,6 +789,13 @@ export class Runner {
     }
     const newest = await this.newestAppId()
     if (newest) this.activeAppId = newest
+  }
+
+  /** App da fila para a plataforma do celular (undefined = a fila não roda nela). */
+  private appFor(q: Queue, os: "android" | "ios"): string | undefined {
+    const p = q.platform ?? "android"
+    if (os === "ios") return p === "ios" ? q.appId : p === "both" ? q.iosAppId : undefined
+    return p === "ios" ? undefined : q.appId
   }
 
   private async newestAppId(): Promise<string | undefined> {
@@ -939,29 +947,44 @@ export class Runner {
       case "create_queue": {
         const meta = await this.appMeta(c.input.appId)
         if (!meta) return { ok: false, message: "App não encontrado" }
-        const platform = meta.platform ?? "android"
-        if (platform === "ios") {
+        // sem plataforma no pedido: a do app (APK → Android, .ipa → iPhone)
+        const platform = c.input.platform ?? meta.platform ?? "android"
+        const androidApp = platform === "ios" ? undefined : c.input.appId
+        const iosApp = platform === "ios" ? c.input.appId : platform === "both" ? c.input.iosAppId : undefined
+        if (androidApp && meta.platform === "ios")
+          return { ok: false, message: "Para Android escolha um APK (o app escolhido é um .ipa)" }
+        if (platform === "ios" && meta.platform !== "ios")
+          return { ok: false, message: "Para iPhone escolha um .ipa (o app escolhido é um APK)" }
+        if (platform === "both") {
+          const ipa = await this.appMeta(c.input.iosAppId)
+          if (!ipa || ipa.platform !== "ios")
+            return { ok: false, message: "Android + iPhone: escolha também o .ipa do iPhone" }
+        }
+        if (iosApp) {
           // iPhone: só GI-App-Test (o projeto Robot é Android) e só nas vagas de iPhone do BrowserStack
           if ((c.input.project ?? "robot") !== "giat")
-            return { ok: false, message: "Fila de iPhone (.ipa) só roda no GI-App-Test" }
+            return { ok: false, message: "Fila com iPhone (.ipa) só roda no GI-App-Test" }
           if (!this.bs.slots.some((s) => s.os === "ios" && s.enabled))
             return {
               ok: false,
               message: "Nenhum iPhone ativo no BrowserStack: adicione um em Máquinas → BrowserStack",
             }
         }
-        const other = [...this.queues.values()].find(
+        // um APK e um .ipa por vez nos celulares (instalar outro build no meio de uma fila mudaria o teste dela)
+        const active = [...this.queues.values()].filter(
           (q) =>
             (q.status === "running" || q.status === "paused") &&
-            (q.platform ?? "android") === platform &&
-            q.appId !== c.input.appId &&
             q.items.some((i) => i.status === "queued" || i.status === "running"),
         )
+        const otherApk = androidApp && active.find((q) => this.appFor(q, "android") && this.appFor(q, "android") !== androidApp)
+        const otherIpa = iosApp && active.find((q) => this.appFor(q, "ios") && this.appFor(q, "ios") !== iosApp)
+        const other = otherApk || otherIpa
         if (other)
           return {
             ok: false,
-            message: `A fila "${other.name}" usa outro ${platform === "ios" ? ".ipa" : "APK"}. Um app por vez: aguarde, cancele ou use o mesmo app.`,
+            message: `A fila "${other.name}" usa outro ${otherApk ? "APK" : ".ipa"}. Um app por vez: aguarde, cancele ou use o mesmo app.`,
           }
+        const input = { ...c.input, platform }
         const project = c.input.project ?? "robot"
         if (!(PROJECT_ENVS[project] as readonly string[]).includes(c.input.env))
           return { ok: false, message: `Ambiente ${c.input.env} não existe para este projeto` }
@@ -969,13 +992,13 @@ export class Runner {
           // GI-App-Test: catálogo lido na hora (o código roda direto da pasta do projeto)
           const cat = await this.refreshGiatCatalog()
           if (!cat) return { ok: false, message: `GI-App-Test não encontrado em ${this.cfg.giatDir}` }
-          const { queue, missing } = buildQueue(newId("queue"), c.input, new Map(cat.entries.map((e) => [e.id, e])), new Date())
+          const { queue, missing } = buildQueue(newId("queue"), input, new Map(cat.entries.map((e) => [e.id, e])), new Date())
           if (queue.items.length === 0) return { ok: false, message: "Nenhum caso selecionado existe no GI-App-Test" }
-          this.setQueue(platform === "ios" ? { ...queue, platform } : queue)
+          this.setQueue(queue)
           await this.pickActiveApp()
           return {
             ok: true,
-            message: `Fila ${platform === "ios" ? "de iPhone " : ""}do GI-App-Test criada com ${queue.items.length} caso(s)${missing.length ? ` (${missing.length} ignorado(s): não existem mais)` : ""}`,
+            message: `Fila ${platform === "ios" ? "de iPhone " : platform === "both" ? "Android + iPhone " : ""}do GI-App-Test criada com ${queue.items.length} caso(s)${missing.length ? ` (${missing.length} ignorado(s): não existem mais)` : ""}`,
             data: { queueId: queue.id, items: queue.items.length, missing },
           }
         }
@@ -983,7 +1006,7 @@ export class Runner {
         if (!this.catalog) return { ok: false, message: "Catálogo ainda não está pronto" }
         const snap = this.snapshot ?? (this.snapshot = await this.ensureSnapshot())
         const byId = new Map(this.catalog.entries.map((e) => [e.id, e]))
-        const { queue, missing } = buildQueue(newId("queue"), c.input, byId, new Date())
+        const { queue, missing } = buildQueue(newId("queue"), input, byId, new Date())
         if (queue.items.length === 0)
           return { ok: false, message: "Nenhum caso selecionado existe no catálogo atual" }
         this.setQueue({ ...queue, snapshotHash: snap.hash })
@@ -1031,6 +1054,9 @@ export class Runner {
             appId: q.appId,
             env: q.env,
             project: q.project,
+            platform: q.platform,
+            iosAppId: q.iosAppId,
+            spread: q.spread,
             timeoutSec: q.options.timeoutSec,
             retries: q.options.retries,
             closeAppAfter: q.options.closeAppAfter,
@@ -1974,9 +2000,11 @@ export class Runner {
       .map((d) => ({ serial: d.serial, index: d.index!, machineId: d.machineId, platform: this.slotOs(d.serial) }))
     if (free.length === 0) return
     // fila Android com o APK ativo; fila de iPhone com o .ipa ativo (o scheduler casa plataforma com celular)
-    const queues = [...this.queues.values()].filter((q) =>
-      q.platform === "ios" ? q.appId === this.iosAppId : q.appId === this.activeAppId,
-    )
+    const queues = [...this.queues.values()].filter((q) => {
+      const a = this.appFor(q, "android")
+      const i = this.appFor(q, "ios")
+      return (!a || a === this.activeAppId) && (!i || i === this.iosAppId)
+    })
     const running = [...this.running.values()].map((r) => {
       const it = this.queues.get(r.queueId)?.items.find((i) => i.id === r.itemId)
       return { queueId: r.queueId, itemId: r.itemId, serial: r.serial, accounts: it?.accounts ?? [] }
@@ -2121,7 +2149,7 @@ export class Runner {
   private async startAttempt(a: Assignment, index: number, machineId?: string): Promise<void> {
     const q = this.queues.get(a.queueId)
     const it = q?.items.find((i) => i.id === a.itemId)
-    const meta = await this.appMeta(q?.appId)
+    const meta = await this.appMeta(q && this.appFor(q, this.slotOs(a.serial)))
     if (!q || !it || !meta) return
     if (q.project === "giat") return this.startGiatAttempt(q, it, a, index, machineId)
     let snap = this.snapshot
@@ -2342,7 +2370,7 @@ export class Runner {
     })
     if (cloud) {
       // vaga do BrowserStack: sessão na nuvem com o APK já enviado (mesmos dados que o Robot recebe)
-      const meta = await this.appMeta(q.appId)
+      const meta = await this.appMeta(this.appFor(q, this.slotOs(a.serial)))
       const bs = meta ? this.bsEnv(a.serial, q.name, it.name, meta) : {}
       if (!bs.QAFARM_BS_APP) {
         await fsp.writeFile(path.join(dir, "console.log"), "[fazenda] app ainda não está no BrowserStack\n")

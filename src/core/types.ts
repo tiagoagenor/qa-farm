@@ -8,6 +8,11 @@ import { BranchNameSchema } from "./project-git"
 export const PlatformSchema = z.enum(["android", "ios"])
 export type Platform = z.infer<typeof PlatformSchema>
 
+export const QueuePlatformSchema = z.enum(["android", "ios", "both"])
+export type QueuePlatform = z.infer<typeof QueuePlatformSchema>
+export const SpreadSchema = z.enum(["next", "each"])
+export type Spread = z.infer<typeof SpreadSchema>
+
 export const AppMetaSchema = z.object({
   id: z.string(),
   /** ausente = Android (APK); ios = .ipa, roda só nas vagas de iPhone do BrowserStack */
@@ -121,6 +126,8 @@ export const ItemSchema = z.object({
   infraRequeues: z.number().int(),
   failRetries: z.number().int(),
   attempts: z.array(AttemptSchema),
+  /** fila "Android + iPhone" com cada caso nas duas plataformas: este item só roda nela */
+  platform: PlatformSchema.optional(),
 })
 export type Item = z.infer<typeof ItemSchema>
 
@@ -149,8 +156,13 @@ export const QueueSchema = z.object({
   env: EnvSchema,
   /** projeto de testes (ausente = Robot) */
   project: ProjectSchema.optional(),
-  /** ausente = Android (celulares da fazenda + BrowserStack Android); ios = só iPhones do BrowserStack */
-  platform: PlatformSchema.optional(),
+  /** ausente = Android (celulares da fazenda + BrowserStack Android); ios = só iPhones do BrowserStack (appId é o
+   *  .ipa); both = Android e iPhone juntos (appId é o APK e iosAppId o .ipa) */
+  platform: QueuePlatformSchema.optional(),
+  /** fila "both": o .ipa usado nos iPhones */
+  iosAppId: z.string().optional(),
+  /** fila "both": next = cada caso uma vez, no próximo celular livre; each = cada caso no Android e no iPhone */
+  spread: SpreadSchema.optional(),
   status: QueueStatusSchema,
   options: QueueOptionsSchema,
   snapshotHash: z.string().optional(),
@@ -253,6 +265,12 @@ export const CreateQueueInputSchema = z.object({
   appId: z.string().min(1),
   env: EnvSchema,
   project: ProjectSchema.optional(), // ausente = Robot
+  /** ausente = pela plataforma do app escolhido (APK → android, .ipa → ios) */
+  platform: QueuePlatformSchema.optional(),
+  /** platform both: o .ipa (appId é o APK) */
+  iosAppId: z.string().min(1).optional(),
+  /** platform both: ausente = next */
+  spread: SpreadSchema.optional(),
   timeoutSec: z.number().int().min(10).max(24 * 3600),
   retries: z.number().int().min(0).max(10),
   closeAppAfter: z.boolean().optional(), // ausente = true

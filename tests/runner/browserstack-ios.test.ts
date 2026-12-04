@@ -87,12 +87,75 @@ describe("iPhone no BrowserStack (.ipa)", () => {
     // Assert
     expect([robot.ok, robot.message, noPhone.ok, /Nenhum iPhone ativo/.test(noPhone.message), ok.ok, android.ok]).toEqual([
       false,
-      "Fila de iPhone (.ipa) só roda no GI-App-Test",
+      "Fila com iPhone (.ipa) só roda no GI-App-Test",
       false,
       true,
       true,
       true,
     ])
+  })
+
+  it("Android + iPhone, próximo celular livre: cada caso roda uma vez, no Android ou no iPhone, com o app de cada um", async () => {
+    // Arrange
+    await farm()
+    const ids = ["giat:smoke/app_abre.mjs", "giat:login/ct_login_01_valido.mjs", "giat:login/ct_login_02_FAIL.mjs", "giat:flows/login.mjs"]
+
+    // Act
+    const res = await h!.command({
+      type: "create_queue",
+      input: { ...queueInput(ids), project: "giat", platform: "both", iosAppId: IPA_ID, spread: "next" },
+    })
+    const q = await h!.tickUntil(() => (done(live(res.data!.queueId as string)) ? live(res.data!.queueId as string) : undefined), 40_000)
+
+    // Assert
+    const atts = q.items.flatMap((i) => i.attempts)
+    const onIphone = atts.filter((a) => a.serial === "browserstack:2")
+    const logs = await Promise.all(onIphone.map((a) => fs.readFile(path.join(h!.p.runs, a.dir, "console.log"), "utf8")))
+    expect([
+      q.platform,
+      q.items.length,
+      q.items.every((i) => i.attempts.length === 1),
+      onIphone.length > 0 && onIphone.length < atts.length,
+      logs.every((l) => /bs:\/\/fake-qafarm-ipa-md5 em iPhone 15 .* plataforma ios/.test(l)),
+    ]).toEqual(["both", 4, true, true, true])
+  })
+
+  it("Android + iPhone, cada caso nos dois: um item por plataforma e cada um roda só na sua", async () => {
+    // Arrange
+    await farm()
+    const ids = ["giat:smoke/app_abre.mjs", "giat:login/ct_login_02_FAIL.mjs"]
+
+    // Act
+    const res = await h!.command({
+      type: "create_queue",
+      input: { ...queueInput(ids), project: "giat", platform: "both", iosAppId: IPA_ID, spread: "each" },
+    })
+    const q = await h!.tickUntil(() => (done(live(res.data!.queueId as string)) ? live(res.data!.queueId as string) : undefined), 40_000)
+
+    // Assert
+    const where = q.items.map((i) => [i.name.replace(/^.* \[/, "["), i.platform, i.attempts.every((a) => (a.serial === "browserstack:2") === (i.platform === "ios"))])
+    expect(where).toEqual([
+      ["[Android]", "android", true],
+      ["[iPhone]", "ios", true],
+      ["[Android]", "android", true],
+      ["[iPhone]", "ios", true],
+    ])
+  })
+
+  it("Android + iPhone exige o .ipa e recusa APK no lugar dele", async () => {
+    // Arrange
+    await farm()
+    const ids = ["giat:smoke/app_abre.mjs"]
+
+    // Act
+    const noIpa = await h!.command({ type: "create_queue", input: { ...queueInput(ids), project: "giat", platform: "both" } })
+    const apkAsIpa = await h!.command({
+      type: "create_queue",
+      input: { ...queueInput(ids), project: "giat", platform: "both", iosAppId: queueInput(ids).appId },
+    })
+
+    // Assert
+    expect([noIpa.ok, apkAsIpa.ok, noIpa.message]).toEqual([false, false, "Android + iPhone: escolha também o .ipa do iPhone"])
   })
 
   it("vaga de iPhone mostra 'iOS' no nome e vagas antigas (sem os) continuam Android", async () => {

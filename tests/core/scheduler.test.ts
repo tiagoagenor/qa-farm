@@ -248,3 +248,32 @@ describe("schedule · plataforma", () => {
     expect(out.map((a) => `${a.queueId}→${a.serial}`).sort()).toEqual(["q-and→emulator-5554", "q-ios→browserstack:2"])
   })
 })
+
+describe("schedule · Android + iPhone", () => {
+  it("próximo livre: qualquer celular; cada caso nos dois: o item só vai para a sua plataforma", () => {
+    // Arrange
+    const next = queue([item("N1"), item("N2")], { id: "q-next", platform: "both" })
+    const each = queue([item("E-ios", [], { platform: "ios" }), item("E-and", [], { platform: "android" })], {
+      id: "q-each",
+      platform: "both",
+      createdAt: "2026-12-05T00:00:00.000Z",
+    })
+    const free = [
+      { serial: "browserstack:2", index: 9902, machineId: "browserstack", platform: "ios" as const },
+      device("emulator-5554"),
+      device("emulator-5556"),
+      { serial: "browserstack:3", index: 9903, machineId: "browserstack", platform: "ios" as const },
+    ]
+
+    // Act
+    const out = schedule([next, each], free, [])
+
+    // Assert
+    expect(out.map((a) => `${a.itemId}→${a.serial}`)).toEqual([
+      "N1→browserstack:2",
+      "N2→emulator-5554",
+      "E-ios→browserstack:3",
+      "E-and→emulator-5556",
+    ])
+  })
+})

@@ -41,6 +41,8 @@ export function buildQueue(
   const missing: string[] = []
   const seen = new Set<string>()
   const items: Item[] = []
+  // Android + iPhone com cada caso nas duas: um item por plataforma (o nome mostra qual)
+  const each = input.platform === "both" && input.spread === "each"
   for (const testId of input.testIds) {
     if (seen.has(testId)) continue
     seen.add(testId)
@@ -49,18 +51,20 @@ export function buildQueue(
       missing.push(testId)
       continue
     }
-    items.push({
-      id: itemId(items.length + 1),
-      testId,
-      name: e.name,
-      fileLongName: e.fileLongName,
-      file: e.file,
-      accounts: e.accounts,
-      status: "queued",
-      infraRequeues: 0,
-      failRetries: 0,
-      attempts: [],
-    })
+    for (const platform of each ? (["android", "ios"] as const) : [undefined])
+      items.push({
+        id: itemId(items.length + 1),
+        testId,
+        name: platform ? `${e.name} [${platform === "ios" ? "iPhone" : "Android"}]` : e.name,
+        fileLongName: e.fileLongName,
+        file: e.file,
+        accounts: e.accounts,
+        status: "queued",
+        infraRequeues: 0,
+        failRetries: 0,
+        attempts: [],
+        ...(platform ? { platform } : {}),
+      })
   }
   const options: QueueOptions = { timeoutSec: input.timeoutSec, retries: input.retries, closeAppAfter: input.closeAppAfter ?? true, allowSameAccount: input.allowSameAccount ?? false, waitFactor: input.waitFactor ?? 1 }
   return {
@@ -71,6 +75,10 @@ export function buildQueue(
       appId: input.appId,
       env: input.env,
       ...(input.project === "giat" ? { project: "giat" as const } : {}),
+      ...(input.platform === "ios" ? { platform: "ios" as const } : {}),
+      ...(input.platform === "both"
+        ? { platform: "both" as const, iosAppId: input.iosAppId, spread: input.spread ?? "next" }
+        : {}),
       status: "running",
       options,
       items,
