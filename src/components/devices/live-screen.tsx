@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowLeft, Circle, Loader2, Square } from "lucide-react"
+import { ArrowLeft, Circle, Loader2, MoonStar, Square, Sun } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -16,6 +16,7 @@ import {
   type ServerMessage,
 } from "@/core/screen-protocol"
 import { usePoll } from "@/hooks/use-poll"
+import { getJson, sendCommand } from "@/lib/client"
 
 // Tela ao vivo (scrcpy) no navegador: vídeo H.264 decodificado em WebAssembly (funciona em http na rede local),
 // toques e teclas só com "Controlar" ligado. Fecha sozinha: aba escondida por 30 s ou 10 min sem mexer.
@@ -49,6 +50,19 @@ export function LiveScreen({ serial, onClose }: { serial: string; onClose?: () =
   const [status, setStatus] = useState<Status>({ kind: "connecting" })
   const [fakeText, setFakeText] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // celular físico: botões de apagar/acender a tela (fica acesa direto entre os casos)
+  const [physical, setPhysical] = useState(false)
+  const [powering, setPowering] = useState(false)
+  useEffect(() => {
+    getJson<{ devices: Array<{ serial: string; kind: string }> }>("/api/devices")
+      .then((r) => setPhysical(r.devices.some((d) => d.serial === serial && d.kind === "physical")))
+      .catch(() => setPhysical(false))
+  }, [serial])
+  async function screenPower(on: boolean) {
+    setPowering(true)
+    await sendCommand({ type: "screen_power", serial, on })
+    setPowering(false)
+  }
   const [control, setControl] = useState<{ you: boolean; other: boolean }>({ you: false, other: false })
   const [idleAsk, setIdleAsk] = useState(false)
   const lastInput = useRef(Date.now())
@@ -247,6 +261,29 @@ export function LiveScreen({ serial, onClose }: { serial: string; onClose?: () =
         >
           <Square /> Apps
         </Button>
+        {physical && (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={powering || busy}
+              title={busy ? "Há um caso rodando neste celular" : "Apaga a tela; o celular continua ligado"}
+              onClick={() => screenPower(false)}
+              data-testid="live-screen-off"
+            >
+              <MoonStar /> Apagar tela
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={powering}
+              onClick={() => screenPower(true)}
+              data-testid="live-screen-on"
+            >
+              <Sun /> Acender
+            </Button>
+          </>
+        )}
         <div className="ml-auto flex items-center gap-2">
           <Label htmlFor="live-control" className="text-sm">
             Controlar

@@ -1440,6 +1440,15 @@ export class Runner {
         this.lastDeviceRefresh = 0
         return { ok: true, message: `${c.serial} desativado: não recebe mais casos` }
       }
+      case "screen_power": {
+        const d = this.devices.get(c.serial)
+        if (!d) return { ok: false, message: "Celular não está conectado" }
+        if (d.kind !== "physical") return { ok: false, message: "Apagar/acender a tela é só para celular físico" }
+        if (!c.on && [...this.running.values()].some((r) => r.serial === c.serial))
+          return { ok: false, message: "Há um caso rodando neste celular: apague a tela quando ele terminar" }
+        await this.adb.keyevent(c.serial, c.on ? "WAKEUP" : "SLEEP")
+        return { ok: true, message: c.on ? "Tela acesa" : "Tela apagada (o celular continua ligado)" }
+      }
       case "set_emulator_enabled": {
         if (!/^([a-z0-9-]+:)?emulator-\d+$/.test(c.serial))
           return { ok: false, message: "Use esta opção só em emuladores" }

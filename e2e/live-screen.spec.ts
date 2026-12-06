@@ -85,3 +85,21 @@ test("fila: caso rodando tem o ícone Ao vivo no celular; clicar abre a tela daq
   await expect(page.getByTestId("live-fake")).toContainText("fake:emulator-", { timeout: 15_000 })
   await command(page.request, { type: "cancel_queue", queueId: qid })
 })
+
+test("celular físico: Apagar tela e Acender aparecem só nele e funcionam sem ligar Controlar", async ({ page }) => {
+  // Arrange
+  await page.goto("/celulares")
+  await page.locator('[data-testid="device-card"][data-serial="emulator-5554"]').getByTestId("device-live").click()
+  await expect(page.getByTestId("live-fake")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId("live-screen-off")).toHaveCount(0) // emulador: sem os botões
+  await page.keyboard.press("Escape")
+
+  // Act
+  await page.locator('[data-testid="device-card"][data-serial="FAKE-PHYSICAL-01"]').getByTestId("device-live").click()
+  await page.getByTestId("live-screen-off").click()
+
+  // Assert
+  await expect(page.getByText("Tela apagada (o celular continua ligado)")).toBeVisible({ timeout: 15_000 })
+  await page.getByTestId("live-screen-on").click()
+  await expect(page.getByText("Tela acesa")).toBeVisible({ timeout: 15_000 })
+})

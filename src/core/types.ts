@@ -377,6 +377,8 @@ export const CommandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("stop_device"), serial: z.string().min(1).max(100) }),
   z.object({ type: z.literal("start_device"), serial: z.string().min(1).max(100) }),
   z.object({ type: z.literal("set_physical"), serial: z.string().min(1).max(100), enabled: z.boolean() }),
+  /** celular físico: apagar (on=false) ou acender (on=true) a tela; o aparelho continua ligado e no adb */
+  z.object({ type: z.literal("screen_power"), serial: z.string().min(1).max(100), on: z.boolean() }),
   z.object({ type: z.literal("set_emulator_enabled"), serial: z.string().min(1).max(100), enabled: z.boolean() }),
   z.object({ type: z.literal("restart_appiums") }),
   z.object({ type: z.literal("delete_app"), appId: z.string() }),
