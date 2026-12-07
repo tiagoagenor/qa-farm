@@ -77,14 +77,28 @@ start_runner() {
     # vivo mas travado (sem heartbeat há 2 min) → reinicia
     if [ "$(runner_heartbeat_age)" -gt 120 ]; then
       log "runner sem heartbeat há $(runner_heartbeat_age)s — reiniciando"
-      kill "$(cat "$RUN/runner.pid")" 2>/dev/null; sleep 3; kill -9 "$(cat "$RUN/runner.pid")" 2>/dev/null
     else
       return 0
     fi
   fi
+  stop_runner # nenhum runner órfão (ex.: de antes de um reboot) pode continuar segurando a trava
   log "subindo runner"
-  setsid nohup flock -n "$DATA/state/runner.flock" node "$REPO/dist/runner.mjs" >> "$LOGS/runner.log" 2>&1 < /dev/null 9>&- &
+  # a trava fica num fd do próprio node (exec), então o pid gravado é o do node e matar esse pid
+  # solta a trava — com "flock … node" o pid era do flock e o node ficava órfão segurando a trava
+  LOCK="$DATA/state/runner.flock" RUNNER="$REPO/dist/runner.mjs" setsid nohup bash -c \
+    'exec 8>"$LOCK"; flock -n 8 || { echo "runner: trava ocupada"; exit 1; }; exec node "$RUNNER"' \
+    >> "$LOGS/runner.log" 2>&1 < /dev/null 9>&- &
   echo $! > "$RUN/runner.pid"
+}
+
+stop_runner() { # para o runner do pid file e qualquer outro runner.mjs deste usuário (órfãos)
+  local pids
+  pids=$( { cat "$RUN/runner.pid" 2>/dev/null; pgrep -u "$(id -u)" -f "node $REPO/dist/runner.mjs"; } | sort -u)
+  [ -z "$pids" ] && return 0
+  kill $pids 2>/dev/null
+  for _ in $(seq 1 20); do pgrep -u "$(id -u)" -f "node $REPO/dist/runner.mjs" > /dev/null || break; sleep 0.5; done
+  pkill -9 -u "$(id -u)" -f "node $REPO/dist/runner.mjs" 2>/dev/null
+  rm -f "$RUN/runner.pid"
 }
 
 start_screen() { # tela ao vivo (scrcpy no painel); se cair, o resto do painel segue igual
@@ -125,8 +139,8 @@ status() {
 
 case "${1:-start}" in
   start) rotate_logs; start_web; start_runner; start_screen; start_gimock ;;
-  stop) stop_one "$RUN/screen.pid"; stop_one "$RUN/runner.pid"; stop_one "$RUN/web.pid"; log "parado" ;;
-  restart) stop_one "$RUN/screen.pid"; stop_one "$RUN/runner.pid"; stop_one "$RUN/web.pid"; start_web; start_runner; start_screen; start_gimock; log "reiniciado" ;;
+  stop) stop_one "$RUN/screen.pid"; stop_runner; stop_one "$RUN/web.pid"; log "parado" ;;
+  restart) stop_one "$RUN/screen.pid"; stop_runner; stop_one "$RUN/web.pid"; start_web; start_runner; start_screen; start_gimock; log "reiniciado" ;;
   restart-gimock) stop_one "$RUN/gimock.pid"; start_gimock ;;
   status) status ;;
   *) echo "Uso: $0 start|stop|restart|restart-gimock|status" >&2; exit 1 ;;

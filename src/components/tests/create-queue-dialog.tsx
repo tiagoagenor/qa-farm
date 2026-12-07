@@ -192,7 +192,7 @@ export function CreateQueueDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-2xl">
+      <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>Criar fila com {testIds.length} caso(s)</DialogTitle>
           <DialogDescription>
