@@ -192,7 +192,7 @@ export function CreateQueueDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-md">
+      <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Criar fila com {testIds.length} caso(s)</DialogTitle>
           <DialogDescription>
@@ -205,7 +205,7 @@ export function CreateQueueDialog({
                   : " Os casos rodam nos celulares Android da fazenda e do BrowserStack.")}
           </DialogDescription>
         </DialogHeader>
-        <div className="-mx-1 grid min-h-0 gap-4 overflow-y-auto px-1 py-0.5">
+        <div className="-mx-1 grid min-h-0 gap-4 overflow-x-hidden overflow-y-auto px-1 py-0.5 [&>*]:min-w-0">
           <div className="grid gap-2">
             <Label htmlFor="q-name">Nome</Label>
             <Input
@@ -406,9 +406,9 @@ export function CreateQueueDialog({
               </SelectContent>
             </Select>
           </div>
-          <Collapsible open={advanced} onOpenChange={setAdvanced} className="grid gap-3">
+          <Collapsible open={advanced} onOpenChange={setAdvanced} className="grid min-w-0 gap-3">
             <CollapsibleTrigger
-              className="text-muted-foreground hover:text-foreground flex items-center gap-1 text-left text-sm"
+              className="text-muted-foreground hover:text-foreground flex min-w-0 items-center gap-1 text-left text-sm"
               data-testid="queue-advanced"
             >
               <ChevronRight

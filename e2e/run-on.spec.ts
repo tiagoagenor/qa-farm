@@ -31,7 +31,9 @@ test("Rodar em…: escolhe um caso e um celular, a fila roda só nele", async ({
   await expect(page.getByTestId("item-row").first()).toContainText("emulator-5556")
 })
 
-test("criar fila: repetir em físico/BrowserStack vem ligado e prints podem ser de todos os passos", async ({ page }) => {
+test("criar fila: repetir em físico/BrowserStack vem ligado e prints podem ser de todos os passos", async ({
+  page,
+}) => {
   // Arrange
   await page.goto("/testes?projeto=robot")
   await page.getByTestId("catalog-search").fill("CT_LOGIN_01-Caso-PASS")
@@ -47,10 +49,14 @@ test("criar fila: repetir em físico/BrowserStack vem ligado e prints podem ser 
 
   // Assert
   await expect(page).toHaveURL(/\/filas\/queue_/, { timeout: 30_000 })
-  await expect(page.getByText(/falhas repetidas em físico\/BrowserStack · prints de todos os passos/)).toBeVisible()
+  await expect(
+    page.getByText(/falhas repetidas em físico\/BrowserStack · prints de todos os passos/),
+  ).toBeVisible()
 })
 
-test("GI-App-Test com prints de todos os passos: aba Passo a passo mostra cada ação com o print e vai para a falha", async ({ page }) => {
+test("GI-App-Test com prints de todos os passos: aba Passo a passo mostra cada ação com o print e vai para a falha", async ({
+  page,
+}) => {
   // Arrange
   await page.goto("/testes?projeto=giat")
   await expect(page.getByTestId("tree-folder")).toHaveCount(3, { timeout: 20_000 })
@@ -81,4 +87,24 @@ test("GI-App-Test com prints de todos os passos: aba Passo a passo mostra cada a
   await expect(page.getByTestId("step-shot-dialog")).toContainText("Passo 3")
   const src = await page.getByTestId("step-shot-dialog").locator("img").getAttribute("src")
   expect((await page.request.get(src!)).headers()["content-type"]).toBe("image/png")
+})
+
+test("criar fila: modal sem rolagem lateral, mesmo com resumo longo no Avançado", async ({ page }) => {
+  // Arrange
+  await page.goto("/testes?projeto=giat")
+  await expect(page.getByTestId("tree-folder")).toHaveCount(3, { timeout: 20_000 })
+  await page.getByTestId("select-visible").click()
+  await page.getByTestId("open-create-queue").click()
+  const summary = page.getByTestId("queue-advanced-summary")
+  await expect(summary).toBeVisible()
+
+  // Act: um nome de fila de referência bem comprido no resumo
+  await summary.evaluate((el) => {
+    el.textContent += " · compara com " + "7.27.0-2470-cartoes-regressao-completa-".repeat(4)
+  })
+
+  // Assert
+  const scroll = page.getByRole("dialog").locator(".overflow-y-auto").first()
+  const [sw, cw] = await scroll.evaluate((el) => [el.scrollWidth, el.clientWidth])
+  expect(sw).toBeLessThanOrEqual(cw)
 })
